@@ -50,7 +50,7 @@ service cloud.firestore {
           'planTier', 'planStatus', 'planExpiresAtMs',
           'accessType', 'courtesyActive', 'courtesyExpiresAtMs', 'courtesyReason',
           'caktoSubscriptionId', 'caktoCustomerId', 'caktoStatus',
-          'activatedAtMs', 'lastAccessAtMs',
+          'activatedAtMs', 'accountActivated', 'inviteStatus', 'inviteSentAtMs', 'lastAccessAtMs',
           'billingProvider', 'lastCycleId',
           'generationsUsed', 'generationLimit', 'createdAt', 'updatedAt'
         ]) &&
@@ -77,6 +77,9 @@ service cloud.firestore {
         (!('caktoCustomerId' in data) || (data.caktoCustomerId is string && data.caktoCustomerId.size() <= 128)) &&
         (!('caktoStatus' in data) || (data.caktoStatus is string && data.caktoStatus.size() <= 40)) &&
         (!('activatedAtMs' in data) || (data.activatedAtMs is int && data.activatedAtMs >= 0)) &&
+        (!('accountActivated' in data) || data.accountActivated is bool) &&
+        (!('inviteStatus' in data) || data.inviteStatus in ['pending', 'sent', 'failed', 'unconfigured']) &&
+        (!('inviteSentAtMs' in data) || (data.inviteSentAtMs is int && data.inviteSentAtMs >= 0)) &&
         (!('lastAccessAtMs' in data) || (data.lastAccessAtMs is int && data.lastAccessAtMs >= 0)) &&
         (!('billingProvider' in data) || (data.billingProvider is string && data.billingProvider.size() <= 40)) &&
         (!('lastCycleId' in data) || (data.lastCycleId is string && data.lastCycleId.size() <= 128)) &&
@@ -89,6 +92,7 @@ service cloud.firestore {
     function isPlanActiveForGeneration(data) {
       return (!('accountStatus' in data) || data.accountStatus != 'bloqueado') && (
         (data.planStatus == 'ativo' && (data.planExpiresAtMs == 0 || data.planExpiresAtMs > request.time.toMillis())) ||
+        (data.planStatus == 'cancelado' && data.planExpiresAtMs > request.time.toMillis()) ||
         (('courtesyActive' in data) && data.courtesyActive == true && ('courtesyExpiresAtMs' in data) && (data.courtesyExpiresAtMs == 0 || data.courtesyExpiresAtMs > request.time.toMillis()))
       );
     }
@@ -479,6 +483,11 @@ service cloud.firestore {
         isValidAdminAuditLog(incoming(), logId) &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Activation tokens: strictly server-only (Admin SDK); never accessible from client SDK
+    match /activationTokens/{tokenHash} {
+      allow read, write: if false;
     }
   }
 }

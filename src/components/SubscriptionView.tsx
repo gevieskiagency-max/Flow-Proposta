@@ -11,7 +11,9 @@ import {
   DEFAULT_MONTHLY_GENERATION_LIMIT,
   formatCurrencyBRL,
   formatDateBR,
+  getValidatedHttpsUrl,
   hasActiveCourtesy,
+  OFFICIAL_CAKTO_CHECKOUT_URL,
   PLAN_STATUS_LABELS,
   PLAN_TIER_LABELS,
   SUBSCRIPTION_PRICE_BRL,
@@ -30,7 +32,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   health,
   onRefreshHealth,
 }) => {
-  const checkoutUrl = health?.checkoutCaktoUrl || '';
+  const checkoutUrl = health
+    ? getValidatedHttpsUrl(health.checkoutCaktoUrl)
+    : getValidatedHttpsUrl(OFFICIAL_CAKTO_CHECKOUT_URL);
   const monthlyLimit =
     account?.generationLimit ??
     health?.monthlyGenerationLimit ??
@@ -41,9 +45,13 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     ? PLAN_STATUS_LABELS[account.planStatus]
     : PLAN_STATUS_LABELS.pendente_pagamento;
   const courtesyActive = hasActiveCourtesy(account);
+  const canceledWithinPaidPeriod =
+    account?.planStatus === 'cancelado' &&
+    account.planExpiresAtMs > Date.now();
   const isActive =
-    account?.planStatus === 'ativo' &&
-    (account.planExpiresAtMs === 0 || account.planExpiresAtMs > Date.now());
+    (account?.planStatus === 'ativo' &&
+      (account.planExpiresAtMs === 0 || account.planExpiresAtMs > Date.now())) ||
+    canceledWithinPaidPeriod;
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -88,6 +96,11 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             <p className={`text-sm font-semibold mt-1 ${statusInfo.colorClass}`}>
               {statusInfo.label}
             </p>
+            {canceledWithinPaidPeriod && account?.planExpiresAtMs && (
+              <p className="text-xs font-medium text-emerald-700 mt-1">
+                Acesso mantido até {formatDateBR(new Date(account.planExpiresAtMs))}
+              </p>
+            )}
             {courtesyActive && (
               <p className="text-xs font-medium text-amber-700 mt-1">
                 Cortesia de teste ativa{' '}

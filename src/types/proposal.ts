@@ -18,6 +18,8 @@ export type AccountStatus = 'ativo' | 'bloqueado';
 
 export type AccessType = 'nenhum' | 'assinatura_cakto' | 'cortesia_teste';
 
+export type InviteStatus = 'none' | 'sent' | 'failed' | 'unconfigured' | 'activated';
+
 export interface ProposalInput {
   providerCompany: string;
   providerContact?: string;
@@ -90,6 +92,9 @@ export interface UserAccount {
   lastAccessAtMs?: number;
   billingProvider?: string;
   lastCycleId?: string;
+  accountActivated?: boolean;
+  inviteStatus?: InviteStatus;
+  inviteSentAtMs?: number;
   generationsUsed: number;
   generationLimit: number;
   createdAt?: Date | null;
@@ -164,6 +169,9 @@ export interface AdminUserSummary {
   lastAccessAtMs: number;
   billingProvider: string;
   lastCycleId: string;
+  accountActivated: boolean;
+  inviteStatus: InviteStatus;
+  inviteSentAtMs: number;
   generationsUsed: number;
   generationLimit: number;
   proposalCount: number;
@@ -175,6 +183,10 @@ export interface CaktoEventRecord {
   id: string;
   eventType: string;
   caktoSubscriptionId: string;
+  caktoTransactionId: string;
+  caktoProductId: string;
+  caktoOfferId: string;
+  currency: string;
   customerEmail: string;
   cycleId: string;
   amountBRL: number;
@@ -183,7 +195,26 @@ export interface CaktoEventRecord {
   idempotentDuplicate: boolean;
   status: string;
   errorMessage: string;
+  rawPayloadJson: string;
   receivedAtMs: number;
+}
+
+export interface CaktoReconcileResult {
+  ok: boolean;
+  checkedAtMs: number;
+  caktoApiConfigured: boolean;
+  caktoApiStatus: string;
+  totalEventsScanned: number;
+  totalUsersScanned: number;
+  reprocessedCount: number;
+  expiredDowngradedCount: number;
+  mismatchesFound: Array<{
+    uid?: string;
+    email: string;
+    issue: string;
+    actionTaken: string;
+  }>;
+  summary: string;
 }
 
 export interface BillingTransactionRecord {
@@ -294,6 +325,18 @@ export interface AdminUserDetailResponse {
 
 export const SUBSCRIPTION_PRICE_BRL = 97;
 export const DEFAULT_MONTHLY_GENERATION_LIMIT = 50;
+export const OFFICIAL_CAKTO_CHECKOUT_URL = 'https://pay.cakto.com.br/3dtrq7v_1383033';
+
+export function getValidatedHttpsUrl(raw?: string | null): string {
+  const value = (raw || '').trim();
+  if (!value) return '';
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
 
 export function formatCurrencyBRL(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -370,12 +413,18 @@ export function getPlanBlockReason(account: UserAccount | null): string | null {
   }
 
   const courtesyOk = hasActiveCourtesy(account);
-  if (!courtesyOk) {
+  const canceledWithinPaidPeriod =
+    account.planStatus === 'cancelado' &&
+    account.planExpiresAtMs > Date.now();
+
+  if (!courtesyOk && !canceledWithinPaidPeriod) {
     if (account.planStatus === 'pendente_pagamento') {
       return 'Assinatura pendente de pagamento. Conclua a assinatura mensal de R$ 97,00 pela Cakto para liberar a geração de propostas com IA.';
     }
     if (account.planStatus === 'cancelado') {
-      return 'Sua assinatura está cancelada. Reative a assinatura mensal para voltar a gerar propostas com IA.';
+      return `Assinatura cancelada e período já pago encerrado${
+        account.planExpiresAtMs > 0 ? ` em ${formatDateBR(new Date(account.planExpiresAtMs))}` : ''
+      }. Reative a assinatura mensal para voltar a gerar propostas com IA.`;
     }
     if (account.planStatus === 'atrasado') {
       return 'Pagamento da assinatura mensal em atraso. Regularize pela Cakto para liberar a geração de propostas com IA.';

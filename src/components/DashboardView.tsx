@@ -145,7 +145,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              {health?.checkoutCaktoUrl
+              {account.planStatus === 'cancelado' && account.planExpiresAtMs > Date.now()
+                ? `Renovação automática cancelada. Seu acesso permanece liberado até ${formatDateBR(
+                    new Date(account.planExpiresAtMs)
+                  )}, respeitando o período já pago.`
+                : health?.checkoutCaktoUrl
                 ? 'Cobrança recorrente processada pela Cakto. A franquia mensal é renovada uma vez por ciclo confirmado, sem acúmulo.'
                 : 'Checkout Cakto em configuração (CHECKOUT_CAKTO_URL vazia). A geração com IA só é liberada para assinaturas com status ativo no servidor.'}
             </p>

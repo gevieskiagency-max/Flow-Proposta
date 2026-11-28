@@ -48,10 +48,14 @@ import { HistoryView } from './components/HistoryView';
 import { CompanyProfileView } from './components/CompanyProfileView';
 import { SubscriptionView } from './components/SubscriptionView';
 import { AdminView } from './components/AdminView';
+import { ActivateAccessView } from './components/ActivateAccessView';
+import { PaymentConfirmationView } from './components/PaymentConfirmationView';
 
 type AppRoute =
   | 'landing'
   | 'auth'
+  | 'activate'
+  | 'payment_confirmation'
   | 'dashboard'
   | 'wizard'
   | 'editor'
@@ -66,6 +70,33 @@ function isAdminPath(): boolean {
     return p === '/admin' || p.startsWith('/admin/');
   } catch {
     return false;
+  }
+}
+
+function isActivatePath(): boolean {
+  try {
+    const p = window.location.pathname;
+    return p === '/ativar-acesso' || p.startsWith('/ativar-acesso/');
+  } catch {
+    return false;
+  }
+}
+
+function isPaymentConfirmationPath(): boolean {
+  try {
+    const p = window.location.pathname;
+    return p === '/pagamento/confirmacao' || p.startsWith('/pagamento/confirmacao/');
+  } catch {
+    return false;
+  }
+}
+
+function readActivationTokenFromUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('token') || '').trim();
+  } catch {
+    return '';
   }
 }
 
@@ -86,7 +117,18 @@ function syncUrlForRoute(
 ): void {
   try {
     const url = new URL(window.location.href);
-    url.pathname = nextRoute === 'admin' ? '/admin' : '/';
+    if (nextRoute === 'admin') {
+      url.pathname = '/admin';
+    } else if (nextRoute === 'activate') {
+      url.pathname = '/ativar-acesso';
+    } else if (nextRoute === 'payment_confirmation') {
+      url.pathname = '/pagamento/confirmacao';
+    } else {
+      url.pathname = '/';
+    }
+    if (nextRoute !== 'activate') {
+      url.searchParams.delete('token');
+    }
     if (nextRoute === 'editor' && proposalId) {
       url.searchParams.set('proposta', proposalId);
     } else {
@@ -107,8 +149,14 @@ function syncUrlForRoute(
 }
 
 function MainApp() {
-  const [route, setRoute] = useState<AppRoute>(() =>
-    isAdminPath() ? 'admin' : 'landing'
+  const [route, setRoute] = useState<AppRoute>(() => {
+    if (isAdminPath()) return 'admin';
+    if (isActivatePath()) return 'activate';
+    if (isPaymentConfirmationPath()) return 'payment_confirmation';
+    return 'landing';
+  });
+  const [activationToken, setActivationToken] = useState<string>(() =>
+    readActivationTokenFromUrl()
   );
   const intendedAdminRef = useRef<boolean>(isAdminPath());
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(() =>
@@ -154,6 +202,11 @@ function MainApp() {
       if (isAdminPath()) {
         intendedAdminRef.current = true;
         setRoute(auth.currentUser ? 'admin' : 'auth');
+      } else if (isActivatePath()) {
+        setActivationToken(readActivationTokenFromUrl());
+        setRoute('activate');
+      } else if (isPaymentConfirmationPath()) {
+        setRoute('payment_confirmation');
       } else {
         const propId = readProposalIdFromUrl();
         if (propId) {
@@ -195,6 +248,15 @@ function MainApp() {
           intendedAdminRef.current = true;
         }
         setSelectedProposalId(urlPropId);
+        if (isActivatePath()) {
+          setActivationToken(readActivationTokenFromUrl());
+          setRoute('activate');
+          return;
+        }
+        if (isPaymentConfirmationPath()) {
+          setRoute('payment_confirmation');
+          return;
+        }
         // Protect private pages & /admin: redirect unauthenticated users to auth
         setRoute((curr) => (curr === 'auth' || urlPropId || wantsAdmin ? 'auth' : 'landing'));
         return;
@@ -212,8 +274,15 @@ function MainApp() {
       } else if (urlPropId) {
         setSelectedProposalId(urlPropId);
         setRoute('editor');
+      } else if (isPaymentConfirmationPath()) {
+        setRoute('payment_confirmation');
       } else {
-        setRoute((curr) => (curr === 'landing' || curr === 'auth' ? 'dashboard' : curr));
+        setRoute((curr) =>
+          curr === 'landing' || curr === 'auth' || curr === 'activate' ? 'dashboard' : curr
+        );
+        if (isActivatePath()) {
+          syncUrlForRoute('dashboard', null, false);
+        }
       }
 
       if (!firebaseUser.emailVerified) {
@@ -343,6 +412,26 @@ function MainApp() {
           <span>Carregando Flow Propostas...</span>
         </div>
       </div>
+    );
+  }
+
+  if (route === 'activate') {
+    return (
+      <ActivateAccessView
+        token={activationToken}
+        onGoToLogin={() => navigateTo('auth')}
+        onGoHome={() => navigateTo('landing')}
+        onActivated={() => navigateTo('dashboard')}
+      />
+    );
+  }
+
+  if (route === 'payment_confirmation') {
+    return (
+      <PaymentConfirmationView
+        onGoToLogin={() => navigateTo('auth')}
+        onGoHome={() => navigateTo('landing')}
+      />
     );
   }
 

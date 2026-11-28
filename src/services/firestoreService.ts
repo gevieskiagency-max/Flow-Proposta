@@ -17,7 +17,9 @@ import { db, OperationType, handleFirestoreError } from '../lib/firebase';
 import type {
   AdminOverviewResponse,
   AdminUserDetailResponse,
+  CaktoReconcileResult,
   CompanyProfile,
+  InviteStatus,
   PlanStatus,
   PlatformSettings,
   Proposal,
@@ -76,6 +78,13 @@ function mapUserAccount(d: Record<string, unknown>, fallbackUid: string): UserAc
     lastAccessAtMs: Number(d.lastAccessAtMs ?? 0),
     billingProvider: d.billingProvider ? String(d.billingProvider) : 'cakto',
     lastCycleId: d.lastCycleId ? String(d.lastCycleId) : '',
+    accountActivated: Boolean(d.accountActivated ?? true),
+    inviteStatus: (['none', 'sent', 'failed', 'unconfigured', 'activated'].includes(
+      String(d.inviteStatus || '')
+    )
+      ? String(d.inviteStatus)
+      : 'none') as InviteStatus,
+    inviteSentAtMs: Number(d.inviteSentAtMs ?? 0),
     generationsUsed: Number(d.generationsUsed ?? 0),
     generationLimit: Number(d.generationLimit ?? 50),
     createdAt: toDate(d.createdAt),
@@ -212,6 +221,9 @@ export async function ensureUserAccount(user: User): Promise<UserAccount> {
       lastAccessAtMs: Date.now(),
       billingProvider: 'cakto',
       lastCycleId: '',
+      accountActivated: true,
+      inviteStatus: 'activated',
+      inviteSentAtMs: 0,
       generationsUsed: 0,
       generationLimit: defaultLimit,
       createdAt: serverTimestamp(),
@@ -234,6 +246,9 @@ export async function ensureUserAccount(user: User): Promise<UserAccount> {
       lastAccessAtMs: Date.now(),
       billingProvider: 'cakto',
       lastCycleId: '',
+      accountActivated: true,
+      inviteStatus: 'activated',
+      inviteSentAtMs: 0,
       generationsUsed: 0,
       generationLimit: defaultLimit,
       createdAt: new Date(),
@@ -714,6 +729,24 @@ export async function adminRunCaktoDiagnostics(user: User): Promise<{
   lastEventStatus: string;
 }> {
   return callAdminApi(user, '/api/admin/cakto/diagnostics', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function adminReprocessCaktoEvent(
+  user: User,
+  eventId: string
+): Promise<{ ok: boolean; status?: string; reprocessedEventId?: string }> {
+  return callAdminApi(
+    user,
+    `/api/admin/cakto/events/${encodeURIComponent(eventId)}/reprocess`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+}
+
+export async function adminReconcilePayments(user: User): Promise<CaktoReconcileResult> {
+  return callAdminApi<CaktoReconcileResult>(user, '/api/admin/cakto/reconcile', {
     method: 'POST',
     body: JSON.stringify({}),
   });

@@ -89,6 +89,16 @@
         "activatedAtMs": {
           "type": "integer"
         },
+        "accountActivated": {
+          "type": "boolean"
+        },
+        "inviteStatus": {
+          "type": "string",
+          "enum": ["pending", "sent", "failed", "unconfigured"]
+        },
+        "inviteSentAtMs": {
+          "type": "integer"
+        },
         "lastAccessAtMs": {
           "type": "integer"
         },
@@ -355,6 +365,18 @@
           "type": "string",
           "maxLength": 128
         },
+        "caktoTransactionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "caktoProductId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caktoOfferId": {
+          "type": "string",
+          "maxLength": 120
+        },
         "customerEmail": {
           "type": "string",
           "maxLength": 160
@@ -362,6 +384,10 @@
         "cycleId": {
           "type": "string",
           "maxLength": 128
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
         },
         "amountBRL": {
           "type": "number"
@@ -383,12 +409,56 @@
           "type": "string",
           "maxLength": 400
         },
+        "rawPayloadJson": {
+          "type": "string",
+          "maxLength": 16000
+        },
         "receivedAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["id", "eventType", "signatureValid", "processed", "status", "receivedAt"]
+    },
+    "ActivationToken": {
+      "title": "ActivationToken",
+      "description": "Single-use expiring SHA-256 activation token hash created on confirmed purchase for password setup.",
+      "type": "object",
+      "properties": {
+        "tokenHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "used", "revoked", "expired"]
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        },
+        "usedAtMs": {
+          "type": "integer"
+        },
+        "eventDocId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tokenHash", "uid", "email", "status", "expiresAtMs", "createdAt"]
     },
     "BillingTransaction": {
       "title": "BillingTransaction",
@@ -629,6 +699,10 @@
     "/adminAuditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable administrative action audit trail."
+    },
+    "/activationTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/ActivationToken" },
+      "description": "Single-use expiring activation tokens (strictly server-only via Admin SDK)."
     }
   }
 }

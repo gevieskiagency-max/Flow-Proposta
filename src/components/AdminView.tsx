@@ -37,10 +37,14 @@ import {
   type AdminUserDetailResponse,
   type AdminUserSummary,
   type AppHealth,
+  type CaktoEventRecord,
+  type CaktoReconcileResult,
 } from '../types/proposal';
 import {
   adminBlockUser,
   adminGrantCredits,
+  adminReconcilePayments,
+  adminReprocessCaktoEvent,
   adminResendInvite,
   adminRunCaktoDiagnostics,
   adminSaveSettings,
@@ -129,7 +133,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Cakto diagnostics state
+  // Cakto diagnostics, reprocess & reconciliation state
   const [diagBusy, setDiagBusy] = useState(false);
   const [diagResult, setDiagResult] = useState<{
     checkedAtMs: number;
@@ -142,6 +146,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
     failedEventsCount: number;
     lastEventStatus: string;
   } | null>(null);
+  const [reconcileBusy, setReconcileBusy] = useState(false);
+  const [reconcileResult, setReconcileResult] = useState<CaktoReconcileResult | null>(null);
+  const [reprocessBusyId, setReprocessBusyId] = useState<string | null>(null);
+  const [inspectedEvent, setInspectedEvent] = useState<CaktoEventRecord | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;
@@ -420,6 +428,74 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } finally {
       setDiagBusy(false);
     }
+  };
+
+  const handleRunReconciliation = async () => {
+    if (!user) return;
+    setReconcileBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await adminReconcilePayments(user);
+      setReconcileResult(res);
+      showToast(res.summary);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao executar reconciliação.');
+    } finally {
+      setReconcileBusy(false);
+    }
+  };
+
+  const handleReprocessEvent = (ev: CaktoEventRecord) => {
+    if (!user) return;
+    setPendingConfirm({
+      title: 'Reprocessar evento Cakto',
+      message: `Reprocessar o evento "${ev.eventType}" para ${ev.customerEmail || 'assinante'}? Isso reavaliará o payload salvo e atualizará o acesso caso válido.`,
+      confirmLabel: 'Reprocessar evento',
+      tone: 'orange',
+      onConfirm: async () => {
+        setReprocessBusyId(ev.id);
+        setErrorMsg(null);
+        try {
+          await adminReprocessCaktoEvent(user, ev.id);
+          showToast(`Evento ${ev.eventType} reprocessado com sucesso.`);
+          await loadOverview();
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : 'Falha ao reprocessar evento.');
+        } finally {
+          setReprocessBusyId(null);
+        }
+      },
+    });
+  };
+
+  const renderActivationBadge = (u: AdminUserSummary) => {
+    if (u.accountActivated || u.inviteStatus === 'activated') {
+      return (
+        <span className="inline-flex px-2 py-0.5 text-[10px] font-medium rounded border text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
+          Conta ativada
+        </span>
+      );
+    }
+    if (u.inviteStatus === 'sent') {
+      return (
+        <span className="inline-flex px-2 py-0.5 text-[10px] font-medium rounded border text-[#FF8A30] border-[#FF6200]/40 bg-[#FF6200]/10">
+          Convite enviado
+        </span>
+      );
+    }
+    if (u.inviteStatus === 'failed' || u.inviteStatus === 'unconfigured') {
+      return (
+        <span className="inline-flex px-2 py-0.5 text-[10px] font-medium rounded border text-red-300 border-red-500/30 bg-red-500/10">
+          {u.inviteStatus === 'unconfigured' ? 'E-mail pendente config.' : 'Falha no envio'}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex px-2 py-0.5 text-[10px] font-medium rounded border text-[#A9ABB3] border-white/15 bg-white/5">
+        Aguardando ativação
+      </span>
+    );
   };
 
   const renderPlanBadge = (u: AdminUserSummary) => {
@@ -830,15 +906,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               {u.createdAtMs ? formatDateBR(new Date(u.createdAtMs)) : '—'}
                             </td>
                             <td className="py-3 px-3">
-                              <span
-                                className={`inline-flex px-2 py-0.5 text-[11px] font-medium rounded border ${
-                                  u.accountStatus === 'bloqueado'
-                                    ? 'text-red-300 border-red-500/30 bg-red-500/10'
-                                    : 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
-                                }`}
-                              >
-                                {u.accountStatus === 'bloqueado' ? 'Bloqueada' : 'Ativa'}
-                              </span>
+                              <div className="flex flex-col items-start gap-1">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 text-[11px] font-medium rounded border ${
+                                    u.accountStatus === 'bloqueado'
+                                      ? 'text-red-300 border-red-500/30 bg-red-500/10'
+                                      : 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
+                                  }`}
+                                >
+                                  {u.accountStatus === 'bloqueado' ? 'Bloqueada' : 'Ativa'}
+                                </span>
+                                {renderActivationBadge(u)}
+                              </div>
                             </td>
                             <td className="py-3 px-3">{renderPlanBadge(u)}</td>
                             <td className="py-3 px-3 font-mono text-xs text-[#A9ABB3] whitespace-nowrap">
@@ -951,22 +1030,60 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* TAB 4: PAGAMENTOS */}
           {activeTab === 'payments' && (
-            <div className="bg-[#171719] border border-white/10 rounded-xl overflow-hidden">
-              <div className="px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
-                    Histórico de Cobranças Recebidas (Cakto)
-                  </h2>
-                  <p className="text-xs text-[#A9ABB3] mt-0.5">
-                    Somente transações confirmadas por assinatura criptográfica do webhook aparecem aqui.
-                  </p>
+            <div className="space-y-5">
+              <div className="bg-[#171719] border border-white/10 rounded-xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
+                      Histórico de Cobranças Recebidas (Cakto)
+                    </h2>
+                    <p className="text-xs text-[#A9ABB3] mt-0.5">
+                      Somente transações confirmadas por assinatura criptográfica do webhook aparecem aqui.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {!integrations?.caktoConnected && (
+                      <span className="px-2.5 py-1 text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded">
+                        Integração Cakto pendente
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={reconcileBusy}
+                      onClick={handleRunReconciliation}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#080808] bg-[#FF6200] hover:bg-[#FF8A30] rounded-lg disabled:opacity-50"
+                    >
+                      {reconcileBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      Reconciliar pagamentos e ciclos
+                    </button>
+                  </div>
                 </div>
-                {!integrations?.caktoConnected && (
-                  <span className="px-2.5 py-1 text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded">
-                    Integração Cakto pendente
-                  </span>
+
+                {reconcileResult && (
+                  <div className="p-5 bg-[#080808] border-b border-white/10 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#FF8A30]">
+                        Reconciliação executada em {formatDateTimeBR(reconcileResult.checkedAtMs)}
+                      </span>
+                      <span className="text-[#A9ABB3]">{reconcileResult.caktoApiStatus}</span>
+                    </div>
+                    <p className="text-[#F5F5F5]">{reconcileResult.summary}</p>
+                    {reconcileResult.mismatchesFound.length > 0 && (
+                      <div className="pt-2 space-y-1">
+                        {reconcileResult.mismatchesFound.map((m, idx) => (
+                          <p key={idx} className="text-[#A9ABB3]">
+                            • <strong className="text-[#F5F5F5]">{m.email}</strong>: {m.issue} →{' '}
+                            <span className="text-emerald-400">{m.actionTaken}</span>
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </div>
 
               {(overview?.billingTransactions || []).length === 0 ? (
                 <div className="p-10 text-center space-y-2">
@@ -1015,6 +1132,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </table>
                 </div>
               )}
+              </div>
             </div>
           )}
 
@@ -1235,9 +1353,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                 {/* Eventos Recebidos da Cakto */}
                 <div className="space-y-3">
-                  <h3 className="font-display text-sm font-semibold text-[#F5F5F5]">
-                    Eventos Recebidos e Histórico de Erros (Cakto)
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-semibold text-[#F5F5F5]">
+                      Eventos Recebidos e Histórico de Erros (Cakto)
+                    </h3>
+                    <button
+                      type="button"
+                      disabled={reconcileBusy}
+                      onClick={handleRunReconciliation}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#F5F5F5] bg-[#080808] border border-white/15 hover:border-[#FF6200] rounded-lg disabled:opacity-50"
+                    >
+                      {reconcileBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5 text-[#FF8A30]" />
+                      )}
+                      Reconciliar agora
+                    </button>
+                  </div>
                   {(overview?.caktoEvents || []).length === 0 ? (
                     <div className="p-6 bg-[#080808] border border-white/10 rounded-xl text-center text-xs text-[#A9ABB3]">
                       Nenhum evento Cakto recebido ainda.
@@ -1250,15 +1383,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             <th className="py-2.5 px-3">Recebido em</th>
                             <th className="py-2.5 px-3">Evento</th>
                             <th className="py-2.5 px-3">E-mail</th>
-                            <th className="py-2.5 px-3">Assinatura</th>
+                            <th className="py-2.5 px-3">Assinatura / Transação</th>
                             <th className="py-2.5 px-3">Status</th>
                             <th className="py-2.5 px-3">Erro / Detalhe</th>
+                            <th className="py-2.5 px-3 text-right">Ações</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/10">
                           {overview!.caktoEvents.map((ev) => (
                             <tr key={ev.id}>
-                              <td className="py-2.5 px-3 font-mono text-[#A9ABB3]">
+                              <td className="py-2.5 px-3 font-mono text-[#A9ABB3] whitespace-nowrap">
                                 {formatDateTimeBR(ev.receivedAtMs)}
                               </td>
                               <td className="py-2.5 px-3 font-mono text-[#FF8A30]">
@@ -1266,7 +1400,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="py-2.5 px-3 text-[#F5F5F5]">{ev.customerEmail || '—'}</td>
                               <td className="py-2.5 px-3 font-mono text-[#A9ABB3]">
-                                {ev.caktoSubscriptionId || ev.cycleId || '—'}
+                                {ev.caktoSubscriptionId || ev.caktoTransactionId || ev.cycleId || '—'}
                               </td>
                               <td className="py-2.5 px-3">
                                 <span
@@ -1279,13 +1413,59 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   {ev.status}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-3 text-[#A9ABB3]">
+                              <td className="py-2.5 px-3 text-[#A9ABB3] max-w-xs truncate">
                                 {ev.errorMessage || (ev.idempotentDuplicate ? 'Duplicado (idempotente)' : 'OK')}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                                {ev.rawPayloadJson && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedEvent(ev)}
+                                    className="px-2.5 py-1 text-[11px] text-[#F5F5F5] bg-[#080808] border border-white/15 hover:border-[#FF6200] rounded"
+                                  >
+                                    Payload
+                                  </button>
+                                )}
+                                {ev.signatureValid && !ev.processed && ev.rawPayloadJson && (
+                                  <button
+                                    type="button"
+                                    disabled={reprocessBusyId === ev.id}
+                                    onClick={() => handleReprocessEvent(ev)}
+                                    className="px-2.5 py-1 text-[11px] font-semibold text-[#080808] bg-[#FF6200] hover:bg-[#FF8A30] rounded disabled:opacity-50"
+                                  >
+                                    {reprocessBusyId === ev.id ? 'Processando...' : 'Reprocessar'}
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  )}
+
+                  {inspectedEvent && (
+                    <div className="p-4 bg-[#080808] border border-white/15 rounded-xl space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#FF8A30]">
+                          Payload sanitizado do evento {inspectedEvent.id} ({inspectedEvent.eventType})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedEvent(null)}
+                          className="text-[#A9ABB3] hover:text-[#F5F5F5]"
+                        >
+                          Fechar
+                        </button>
+                      </div>
+                      <p className="text-[#A9ABB3]">
+                        Produto: <span className="font-mono text-[#F5F5F5]">{inspectedEvent.caktoProductId || '—'}</span> ·
+                        Oferta: <span className="font-mono text-[#F5F5F5]">{inspectedEvent.caktoOfferId || '—'}</span> ·
+                        Moeda: <span className="font-mono text-[#F5F5F5]">{inspectedEvent.currency || 'BRL'}</span>
+                      </p>
+                      <pre className="p-3 bg-[#171719] border border-white/10 rounded-lg overflow-x-auto text-[11px] text-[#F5F5F5]">
+                        {inspectedEvent.rawPayloadJson}
+                      </pre>
                     </div>
                   )}
                 </div>
@@ -1610,11 +1790,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 {/* 1. Dados Cadastrais & Situação da Assinatura */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-4 bg-[#080808] border border-white/10 rounded-xl space-y-1.5">
-                    <p className="text-[#A9ABB3]">Estado da Conta &amp; Acesso</p>
+                    <p className="text-[#A9ABB3]">Estado da Conta &amp; Ativação</p>
                     <p className="text-sm font-semibold text-[#F5F5F5]">
                       {userDetail.user.accountStatus === 'bloqueado' ? 'Conta bloqueada' : 'Conta ativa'} ·{' '}
                       {userDetail.user.role.toUpperCase()}
                     </p>
+                    <div>{renderActivationBadge(userDetail.user)}</div>
+                    {userDetail.user.inviteSentAtMs > 0 && (
+                      <p className="text-[#A9ABB3]">
+                        Convite enviado em: {formatDateTimeBR(userDetail.user.inviteSentAtMs)}
+                      </p>
+                    )}
                     {userDetail.user.blockedReason && (
                       <p className="text-red-300">Motivo: {userDetail.user.blockedReason}</p>
                     )}

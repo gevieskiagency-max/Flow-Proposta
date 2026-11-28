@@ -23,6 +23,8 @@ import {
   DEFAULT_MONTHLY_GENERATION_LIMIT,
   DEMO_SCENARIOS,
   formatCurrencyBRL,
+  getValidatedHttpsUrl,
+  OFFICIAL_CAKTO_CHECKOUT_URL,
   SUBSCRIPTION_PRICE_BRL,
   TONE_LABELS,
   type AppHealth,
@@ -91,7 +93,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [checkoutNoticeOpen, setCheckoutNoticeOpen] = useState(false);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | 'contact' | null>(null);
 
-  const checkoutUrl = health?.checkoutCaktoUrl || '';
+  const checkoutUrl = health
+    ? getValidatedHttpsUrl(health.checkoutCaktoUrl)
+    : getValidatedHttpsUrl(OFFICIAL_CAKTO_CHECKOUT_URL);
   const monthlyLimit = health?.monthlyGenerationLimit || DEFAULT_MONTHLY_GENERATION_LIMIT;
 
   const baseScenario = DEMO_SCENARIOS[scenarioIndex]?.proposal || DEMO_SCENARIOS[0].proposal;
@@ -144,6 +148,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           href={checkoutUrl}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => setMobileMenuOpen(false)}
           className={className}
         >
           <span>{label}</span>
@@ -366,7 +371,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={isAuthenticated ? onCreateProposalCTA : onLoginCTA}
+                    onClick={onLoginCTA}
                     className="font-medium text-[#FF8A30] hover:text-[#F5F5F5] transition-colors underline underline-offset-4"
                   >
                     {isAuthenticated ? 'Abrir meu painel' : 'Já sou assinante'}
@@ -1364,8 +1369,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </footer>
 
-        {/* Modal Checkout em Configuração (quando CHECKOUT_CAKTO_URL está vazio) */}
-        {checkoutNoticeOpen && (
+        {/* Modal Checkout em Configuração (exibido somente se CHECKOUT_CAKTO_URL estiver ausente/inválida) */}
+        {!checkoutUrl && checkoutNoticeOpen && (
           <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="max-w-md w-full bg-[#171719] border border-white/15 rounded-xl p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
