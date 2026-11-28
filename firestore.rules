@@ -1,0 +1,484 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Admin role is strictly database-backed (/admins/{uid}) and never auto-assigned by email or client claim
+    function isAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role',
+          'planTier', 'planStatus', 'planExpiresAtMs',
+          'generationsUsed', 'generationLimit', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role',
+          'accountStatus', 'blockedReason', 'blockedAtMs', 'blockedBy',
+          'planTier', 'planStatus', 'planExpiresAtMs',
+          'accessType', 'courtesyActive', 'courtesyExpiresAtMs', 'courtesyReason',
+          'caktoSubscriptionId', 'caktoCustomerId', 'caktoStatus',
+          'activatedAtMs', 'lastAccessAtMs',
+          'billingProvider', 'lastCycleId',
+          'generationsUsed', 'generationLimit', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['user', 'admin'] &&
+        (!('accountStatus' in data) || data.accountStatus in ['ativo', 'bloqueado']) &&
+        (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 300)) &&
+        (!('blockedAtMs' in data) || (data.blockedAtMs is int && data.blockedAtMs >= 0)) &&
+        (!('blockedBy' in data) || (data.blockedBy is string && data.blockedBy.size() <= 128)) &&
+        data.planTier in ['mensal', 'gratuito', 'profissional', 'empresarial'] &&
+        data.planStatus in [
+          'pendente_pagamento', 'ativo', 'atrasado', 'recusado',
+          'expirado', 'cancelado', 'reembolsado', 'chargeback', 'trial'
+        ] &&
+        data.planExpiresAtMs is int && data.planExpiresAtMs >= 0 &&
+        (!('accessType' in data) || data.accessType in ['nenhum', 'assinatura_cakto', 'cortesia_teste']) &&
+        (!('courtesyActive' in data) || data.courtesyActive is bool) &&
+        (!('courtesyExpiresAtMs' in data) || (data.courtesyExpiresAtMs is int && data.courtesyExpiresAtMs >= 0)) &&
+        (!('courtesyReason' in data) || (data.courtesyReason is string && data.courtesyReason.size() <= 300)) &&
+        (!('caktoSubscriptionId' in data) || (data.caktoSubscriptionId is string && data.caktoSubscriptionId.size() <= 128)) &&
+        (!('caktoCustomerId' in data) || (data.caktoCustomerId is string && data.caktoCustomerId.size() <= 128)) &&
+        (!('caktoStatus' in data) || (data.caktoStatus is string && data.caktoStatus.size() <= 40)) &&
+        (!('activatedAtMs' in data) || (data.activatedAtMs is int && data.activatedAtMs >= 0)) &&
+        (!('lastAccessAtMs' in data) || (data.lastAccessAtMs is int && data.lastAccessAtMs >= 0)) &&
+        (!('billingProvider' in data) || (data.billingProvider is string && data.billingProvider.size() <= 40)) &&
+        (!('lastCycleId' in data) || (data.lastCycleId is string && data.lastCycleId.size() <= 128)) &&
+        data.generationsUsed is int && data.generationsUsed >= 0 && data.generationsUsed <= 100000 &&
+        data.generationLimit is int && data.generationLimit >= 0 && data.generationLimit <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isPlanActiveForGeneration(data) {
+      return (!('accountStatus' in data) || data.accountStatus != 'bloqueado') && (
+        (data.planStatus == 'ativo' && (data.planExpiresAtMs == 0 || data.planExpiresAtMs > request.time.toMillis())) ||
+        (('courtesyActive' in data) && data.courtesyActive == true && ('courtesyExpiresAtMs' in data) && (data.courtesyExpiresAtMs == 0 || data.courtesyExpiresAtMs > request.time.toMillis()))
+      );
+    }
+
+    function isValidCompanyProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'companyName', 'defaultTone', 'defaultValidityDays', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'companyName', 'tagline', 'cnpj', 'email', 'phone',
+          'website', 'cityState', 'aboutSummary', 'defaultTone',
+          'defaultValidityDays', 'defaultPaymentTerms', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 180)) &&
+        (!('cnpj' in data) || (data.cnpj is string && data.cnpj.size() <= 32)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('website' in data) || (data.website is string && data.website.size() <= 160)) &&
+        (!('cityState' in data) || (data.cityState is string && data.cityState.size() <= 100)) &&
+        (!('aboutSummary' in data) || (data.aboutSummary is string && data.aboutSummary.size() <= 1200)) &&
+        data.defaultTone in ['profissional', 'consultivo', 'objetivo'] &&
+        data.defaultValidityDays is int && data.defaultValidityDays >= 1 && data.defaultValidityDays <= 365 &&
+        (!('defaultPaymentTerms' in data) || (data.defaultPaymentTerms is string && data.defaultPaymentTerms.size() <= 400)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProposalInput(input) {
+      return input is map &&
+        input.keys().hasAll([
+          'providerCompany', 'clientName', 'serviceName', 'serviceDescription',
+          'deliverables', 'objective', 'priceBRL', 'deadline', 'paymentTerms',
+          'validity', 'tone'
+        ]) &&
+        input.keys().hasOnly([
+          'providerCompany', 'providerContact', 'clientName', 'clientCompany',
+          'serviceName', 'serviceDescription', 'deliverables', 'objective',
+          'priceBRL', 'deadline', 'paymentTerms', 'validity', 'notes', 'tone'
+        ]) &&
+        input.providerCompany is string && input.providerCompany.size() >= 1 && input.providerCompany.size() <= 120 &&
+        (!('providerContact' in input) || (input.providerContact is string && input.providerContact.size() <= 200)) &&
+        input.clientName is string && input.clientName.size() >= 1 && input.clientName.size() <= 120 &&
+        (!('clientCompany' in input) || (input.clientCompany is string && input.clientCompany.size() <= 120)) &&
+        input.serviceName is string && input.serviceName.size() >= 1 && input.serviceName.size() <= 140 &&
+        input.serviceDescription is string && input.serviceDescription.size() >= 1 && input.serviceDescription.size() <= 2500 &&
+        input.deliverables is list && input.deliverables.size() >= 1 && input.deliverables.size() <= 25 &&
+        input.deliverables[0] is string && input.deliverables[0].size() <= 220 &&
+        input.objective is string && input.objective.size() >= 1 && input.objective.size() <= 2000 &&
+        input.priceBRL is number && input.priceBRL >= 0 && input.priceBRL <= 100000000 &&
+        input.deadline is string && input.deadline.size() >= 1 && input.deadline.size() <= 120 &&
+        input.paymentTerms is string && input.paymentTerms.size() >= 1 && input.paymentTerms.size() <= 500 &&
+        input.validity is string && input.validity.size() >= 1 && input.validity.size() <= 120 &&
+        (!('notes' in input) || (input.notes is string && input.notes.size() <= 1500)) &&
+        input.tone in ['profissional', 'consultivo', 'objetivo'];
+    }
+
+    function isValidProposalSections(sections) {
+      return sections is map &&
+        sections.keys().hasAll([
+          'coverSubtitle', 'companyPresentation', 'contextAndObjective',
+          'solutionDescription', 'scopeNarrative', 'investmentNotes',
+          'timelineNotes', 'commercialConditions', 'nextSteps', 'companyContacts'
+        ]) &&
+        sections.keys().hasOnly([
+          'coverSubtitle', 'companyPresentation', 'contextAndObjective',
+          'solutionDescription', 'scopeNarrative', 'investmentNotes',
+          'timelineNotes', 'commercialConditions', 'nextSteps', 'companyContacts'
+        ]) &&
+        sections.coverSubtitle is string && sections.coverSubtitle.size() <= 300 &&
+        sections.companyPresentation is string && sections.companyPresentation.size() <= 3000 &&
+        sections.contextAndObjective is string && sections.contextAndObjective.size() <= 3000 &&
+        sections.solutionDescription is string && sections.solutionDescription.size() <= 4000 &&
+        sections.scopeNarrative is string && sections.scopeNarrative.size() <= 4000 &&
+        sections.investmentNotes is string && sections.investmentNotes.size() <= 2000 &&
+        sections.timelineNotes is string && sections.timelineNotes.size() <= 2000 &&
+        sections.commercialConditions is string && sections.commercialConditions.size() <= 2500 &&
+        sections.nextSteps is string && sections.nextSteps.size() <= 2500 &&
+        sections.companyContacts is string && sections.companyContacts.size() <= 1500;
+    }
+
+    function isValidProposalMessages(messages) {
+      return messages is map &&
+        messages.keys().hasAll(['whatsappSend', 'politeFollowUp', 'negotiationResume']) &&
+        messages.keys().hasOnly(['whatsappSend', 'politeFollowUp', 'negotiationResume']) &&
+        messages.whatsappSend is string && messages.whatsappSend.size() <= 2000 &&
+        messages.politeFollowUp is string && messages.politeFollowUp.size() <= 2000 &&
+        messages.negotiationResume is string && messages.negotiationResume.size() <= 2000;
+    }
+
+    function isValidProposal(data, proposalId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'status', 'input', 'sections', 'messages',
+          'aiGenerated', 'aiModel', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'status', 'input', 'sections', 'messages',
+          'aiGenerated', 'aiModel', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == proposalId &&
+        isValidId(data.ownerId) &&
+        data.status in ['rascunho', 'gerada', 'enviada', 'aprovada', 'arquivada'] &&
+        isValidProposalInput(data.input) &&
+        isValidProposalSections(data.sections) &&
+        isValidProposalMessages(data.messages) &&
+        data.aiGenerated is bool &&
+        data.aiModel is string && data.aiModel.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProposalMeta(data, proposalId) {
+      return data.keys().hasAll(['id', 'ownerId', 'status', 'aiGenerated', 'aiModel', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'status', 'aiGenerated', 'aiModel', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id == proposalId &&
+        isValidId(data.ownerId) &&
+        data.status in ['rascunho', 'gerada', 'enviada', 'aprovada', 'arquivada'] &&
+        data.aiGenerated is bool &&
+        data.aiModel is string && data.aiModel.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['defaultGenerationLimit', 'maintenanceNotice', 'allowNewRegistrations', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'defaultGenerationLimit', 'maintenanceNotice', 'allowNewRegistrations',
+          'caktoProductId', 'caktoOfferId', 'updatedAt'
+        ]) &&
+        data.defaultGenerationLimit is int && data.defaultGenerationLimit >= 1 && data.defaultGenerationLimit <= 10000 &&
+        data.maintenanceNotice is string && data.maintenanceNotice.size() <= 300 &&
+        data.allowNewRegistrations is bool &&
+        (!('caktoProductId' in data) || (data.caktoProductId is string && data.caktoProductId.size() <= 120)) &&
+        (!('caktoOfferId' in data) || (data.caktoOfferId is string && data.caktoOfferId.size() <= 120)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCreditLog(data, logId) {
+      return data.keys().hasAll(['id', 'uid', 'actionType', 'delta', 'reason', 'actorUid', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'targetEmail', 'actionType', 'delta', 'previousLimit',
+          'newLimit', 'reason', 'actorUid', 'actorEmail', 'createdAt'
+        ]) &&
+        isValidId(data.id) && data.id == logId &&
+        isValidId(data.uid) &&
+        (!('targetEmail' in data) || (data.targetEmail is string && data.targetEmail.size() <= 160)) &&
+        data.actionType is string && data.actionType.size() <= 60 &&
+        data.delta is int &&
+        (!('previousLimit' in data) || data.previousLimit is int) &&
+        (!('newLimit' in data) || data.newLimit is int) &&
+        data.reason is string && data.reason.size() <= 300 &&
+        isValidId(data.actorUid) &&
+        (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 160)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEmailLog(data, logId) {
+      return data.keys().hasAll(['id', 'toEmail', 'type', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'toEmail', 'type', 'provider', 'status', 'errorMessage', 'actorUid', 'createdAt']) &&
+        isValidId(data.id) && data.id == logId &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        data.toEmail is string && data.toEmail.size() <= 160 &&
+        data.type is string && data.type.size() <= 60 &&
+        (!('provider' in data) || (data.provider is string && data.provider.size() <= 60)) &&
+        data.status in ['sent', 'failed', 'unconfigured'] &&
+        (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 400)) &&
+        (!('actorUid' in data) || (data.actorUid is string && data.actorUid.size() <= 128)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data, logId) {
+      return data.keys().hasAll(['id', 'action', 'actorUid', 'details', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'action', 'actorUid', 'actorEmail', 'targetUid',
+          'targetEmail', 'reason', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.id) && data.id == logId &&
+        data.action is string && data.action.size() <= 80 &&
+        isValidId(data.actorUid) &&
+        (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 160)) &&
+        (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+        (!('targetEmail' in data) || (data.targetEmail is string && data.targetEmail.size() <= 160)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 300)) &&
+        data.details is string && data.details.size() <= 600 &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    // User accounts: isolated PII; role NEVER writable from client/REST; owner cannot unblock or grant courtesy
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().role == 'user' &&
+        (!('accountStatus' in incoming()) || incoming().accountStatus == 'ativo') &&
+        incoming().planTier == 'mensal' &&
+        incoming().planStatus == 'pendente_pagamento' &&
+        incoming().planExpiresAtMs == 0 &&
+        (!('accessType' in incoming()) || incoming().accessType == 'nenhum') &&
+        (!('courtesyActive' in incoming()) || incoming().courtesyActive == false) &&
+        (!('courtesyExpiresAtMs' in incoming()) || incoming().courtesyExpiresAtMs == 0) &&
+        incoming().generationsUsed == 0 &&
+        incoming().generationLimit <= 500 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            (!('accountStatus' in existing()) || existing().accountStatus != 'bloqueado') &&
+            !('planTier' in existing()) &&
+            incoming().planTier == 'mensal' &&
+            incoming().planStatus == 'pendente_pagamento' &&
+            incoming().planExpiresAtMs == 0 &&
+            incoming().generationLimit == existing().generationLimit &&
+            incoming().generationsUsed == existing().generationsUsed &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'planTier', 'planStatus', 'planExpiresAtMs', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            (!('accountStatus' in existing()) || existing().accountStatus != 'bloqueado') &&
+            ('planTier' in existing()) &&
+            incoming().planTier == existing().planTier &&
+            incoming().planStatus == existing().planStatus &&
+            incoming().planExpiresAtMs == existing().planExpiresAtMs &&
+            incoming().generationLimit == existing().generationLimit &&
+            incoming().generationsUsed >= existing().generationsUsed &&
+            incoming().generationsUsed <= existing().generationsUsed + 1 &&
+            incoming().generationsUsed <= existing().generationLimit &&
+            (
+              incoming().generationsUsed == existing().generationsUsed ||
+              isPlanActiveForGeneration(existing())
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'generationsUsed', 'lastAccessAtMs', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isVerifiedUser() && isOwner(userId);
+    }
+
+    // Company profiles: strictly isolated per user
+    match /companyProfiles/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidCompanyProfile(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidCompanyProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'tagline', 'cnpj', 'email', 'phone',
+          'website', 'cityState', 'aboutSummary', 'defaultTone',
+          'defaultValidityDays', 'defaultPaymentTerms', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Proposals: strictly isolated per owner (no cross-user or admin access to commercial content)
+    match /proposals/{proposalId} {
+      allow get: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        isValidProposal(incoming(), proposalId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        existing().ownerId == request.auth.uid &&
+        isValidProposal(incoming(), proposalId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'input', 'sections', 'messages', 'aiGenerated', 'aiModel', 'updatedAt'
+        ]);
+      allow delete: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // Proposal metadata (no commercial text/prices/client info): owner & admin counting only
+    match /proposalMeta/{proposalId} {
+      allow get: if isValidId(proposalId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        isValidProposalMeta(incoming(), proposalId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        existing().ownerId == request.auth.uid &&
+        isValidProposalMeta(incoming(), proposalId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'aiGenerated', 'aiModel', 'updatedAt']);
+      allow delete: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // Platform settings: global read for signed-in users (except adminBootstrap lock); only admins write global
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && (
+        (settingId == 'global' && isSignedIn()) ||
+        isAdmin()
+      );
+      allow list: if false;
+      allow create, update: if isValidId(settingId) &&
+        settingId == 'global' &&
+        isAdmin() &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Admins registry: readable by owner/admin; NEVER writable from client SDK (backend Admin SDK bootstrap only)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Cakto webhook events: readable only by admins; written only by server webhook Admin SDK
+    match /caktoEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Billing transactions: readable by owner or admin; written only by server webhook Admin SDK
+    match /billingTransactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Credit ledger: readable/creatable by admin (immutable: no update/delete)
+    match /creditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidCreditLog(incoming(), logId) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Email logs: readable/creatable by admin (immutable: no update/delete)
+    match /emailLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidEmailLog(incoming(), logId) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Admin audit logs: readable/creatable by admin (immutable: no update/delete)
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidAdminAuditLog(incoming(), logId) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

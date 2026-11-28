@@ -1,0 +1,6 @@
+{
+  "name": "Flow Propostas",
+  "description": "Plataforma SaaS desenvolvida pela Flow Genius para criar, editar e exportar propostas comerciais profissionais com inteligência artificial.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

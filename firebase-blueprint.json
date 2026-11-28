@@ -1,0 +1,634 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private subscriber account metadata, Cakto subscription status/expiration, courtesy override separation, and monthly AI generation balance.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["ativo", "bloqueado"]
+        },
+        "blockedReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "blockedAtMs": {
+          "type": "integer"
+        },
+        "blockedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["mensal", "gratuito", "profissional", "empresarial"]
+        },
+        "planStatus": {
+          "type": "string",
+          "enum": [
+            "pendente_pagamento",
+            "ativo",
+            "atrasado",
+            "recusado",
+            "expirado",
+            "cancelado",
+            "reembolsado",
+            "chargeback",
+            "trial"
+          ]
+        },
+        "accessType": {
+          "type": "string",
+          "enum": ["nenhum", "assinatura_cakto", "cortesia_teste"]
+        },
+        "courtesyActive": {
+          "type": "boolean"
+        },
+        "courtesyExpiresAtMs": {
+          "type": "integer"
+        },
+        "courtesyReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "caktoSubscriptionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "caktoCustomerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "caktoStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "planExpiresAtMs": {
+          "type": "integer"
+        },
+        "activatedAtMs": {
+          "type": "integer"
+        },
+        "lastAccessAtMs": {
+          "type": "integer"
+        },
+        "billingProvider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastCycleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "generationsUsed": {
+          "type": "integer"
+        },
+        "generationLimit": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "planTier",
+        "planStatus",
+        "planExpiresAtMs",
+        "generationsUsed",
+        "generationLimit",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanyProfile": {
+      "title": "CompanyProfile",
+      "description": "Provider company identity and default commercial terms owned by a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "cnpj": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cityState": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "aboutSummary": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "defaultTone": {
+          "type": "string",
+          "enum": ["profissional", "consultivo", "objetivo"]
+        },
+        "defaultValidityDays": {
+          "type": "integer"
+        },
+        "defaultPaymentTerms": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "companyName", "defaultTone", "defaultValidityDays", "updatedAt"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Commercial proposal isolated strictly to its owner. Never readable by admins or other users.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["rascunho", "gerada", "enviada", "aprovada", "arquivada"]
+        },
+        "input": {
+          "type": "object",
+          "description": "Fixed commercial facts provided by the user."
+        },
+        "sections": {
+          "type": "object",
+          "description": "Editable narrative proposal sections."
+        },
+        "messages": {
+          "type": "object",
+          "description": "Three independent commercial messages for WhatsApp and follow-up."
+        },
+        "aiGenerated": {
+          "type": "boolean"
+        },
+        "aiModel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "status", "input", "sections", "messages", "aiGenerated", "aiModel", "createdAt", "updatedAt"]
+    },
+    "ProposalMeta": {
+      "title": "ProposalMeta",
+      "description": "Non-confidential proposal counting and minimal metadata without any commercial contents or client PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["rascunho", "gerada", "enviada", "aprovada", "arquivada"]
+        },
+        "aiGenerated": {
+          "type": "boolean"
+        },
+        "aiModel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "status", "aiGenerated", "aiModel", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global SaaS defaults and Cakto catalog identifiers controlled exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "defaultGenerationLimit": {
+          "type": "integer"
+        },
+        "maintenanceNotice": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "allowNewRegistrations": {
+          "type": "boolean"
+        },
+        "caktoProductId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caktoOfferId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["defaultGenerationLimit", "maintenanceNotice", "allowNewRegistrations", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Server-managed administrator registry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "CaktoEvent": {
+      "title": "CaktoEvent",
+      "description": "Durable idempotent log of Cakto webhook events and signature/processing results.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eventType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "caktoSubscriptionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cycleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amountBRL": {
+          "type": "number"
+        },
+        "signatureValid": {
+          "type": "boolean"
+        },
+        "processed": {
+          "type": "boolean"
+        },
+        "idempotentDuplicate": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "errorMessage": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "eventType", "signatureValid", "processed", "status", "receivedAt"]
+    },
+    "BillingTransaction": {
+      "title": "BillingTransaction",
+      "description": "Confirmed billing, renewal, refund, or chargeback record received from Cakto.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "caktoSubscriptionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cycleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "eventType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "amountBRL": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "periodStartMs": {
+          "type": "integer"
+        },
+        "periodEndMs": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "customerEmail", "eventType", "amountBRL", "status", "createdAt"]
+    },
+    "CreditLog": {
+      "title": "CreditLog",
+      "description": "Audit ledger of AI generation credit grants, renewals, and courtesy overrides.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "actionType": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "delta": {
+          "type": "integer"
+        },
+        "previousLimit": {
+          "type": "integer"
+        },
+        "newLimit": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "actionType", "delta", "reason", "actorUid", "createdAt"]
+    },
+    "EmailLog": {
+      "title": "EmailLog",
+      "description": "Transactional email delivery and error log for invites and password setup.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "toEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["sent", "failed", "unconfigured"]
+        },
+        "errorMessage": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "toEmail", "type", "status", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative action and bootstrap audit log.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "action", "actorUid", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user account profile, Cakto subscription state, courtesy override state, and monthly AI generation quota."
+    },
+    "/companyProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/CompanyProfile" },
+      "description": "Per-user company branding and commercial defaults."
+    },
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "User-isolated commercial proposals (inaccessible even to admins)."
+    },
+    "/proposalMeta/{proposalId}": {
+      "schema": { "$ref": "#/entities/ProposalMeta" },
+      "description": "Minimal proposal metadata without content for counting."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Explicit backend-assigned administrator accounts."
+    },
+    "/caktoEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/CaktoEvent" },
+      "description": "Idempotent Cakto webhook event logs."
+    },
+    "/billingTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/BillingTransaction" },
+      "description": "Cakto payment, renewal, refund, and chargeback records."
+    },
+    "/creditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CreditLog" },
+      "description": "AI credit adjustment and cycle renewal history."
+    },
+    "/emailLogs/{logId}": {
+      "schema": { "$ref": "#/entities/EmailLog" },
+      "description": "Transactional email delivery and failure logs."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative action audit trail."
+    }
+  }
+}
