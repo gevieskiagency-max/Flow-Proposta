@@ -56,7 +56,12 @@ function mapUserAccount(d: Record<string, unknown>, fallbackUid: string): UserAc
     uid: String(d.uid || fallbackUid),
     email: String(d.email || ''),
     displayName: String(d.displayName || 'Usuário'),
-    role: d.role === 'admin' ? 'admin' : 'user',
+    role:
+      d.role === 'super_admin'
+        ? 'super_admin'
+        : d.role === 'admin'
+        ? 'admin'
+        : 'user',
     accountStatus: d.accountStatus === 'bloqueado' ? 'bloqueado' : 'ativo',
     blockedReason: d.blockedReason ? String(d.blockedReason) : '',
     blockedAtMs: Number(d.blockedAtMs ?? 0),
@@ -178,9 +183,17 @@ export async function ensureUserAccount(user: User): Promise<UserAccount> {
         );
       }
 
-      // Safely update lastAccessAtMs for active sessions
+      // Safely update lastAccessAtMs for active verified sessions
       const lastAccess = Number(raw.lastAccessAtMs || 0);
-      if (raw.accountStatus !== 'bloqueado' && Date.now() - lastAccess > 60_000) {
+      const canSafelyTouchAccess =
+        user.emailVerified &&
+        raw.accountStatus !== 'bloqueado' &&
+        'createdAt' in raw &&
+        'generationsUsed' in raw &&
+        'generationLimit' in raw &&
+        Date.now() - lastAccess > 60_000;
+
+      if (canSafelyTouchAccess) {
         updateDoc(ref, {
           lastAccessAtMs: Date.now(),
           updatedAt: serverTimestamp(),
@@ -266,30 +279,59 @@ export async function ensureUserAccount(user: User): Promise<UserAccount> {
 }
 
 export async function verifyServerSessionRole(
-  user: User
-): Promise<{ isAdmin: boolean; role: 'ADMIN' | 'USER'; blocked: boolean; blockedReason: string }> {
+  user: User,
+  forceRefresh = false
+): Promise<{
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  role: 'SUPER_ADMIN' | 'USER';
+  customClaimRole: string | null;
+  blocked: boolean;
+  blockedReason: string;
+}> {
   try {
-    const idToken = await user.getIdToken();
+    const idToken = await user.getIdToken(forceRefresh);
     const res = await fetch('/api/auth/session', {
       headers: { Authorization: `Bearer ${idToken}` },
     });
     if (!res.ok) {
-      return { isAdmin: false, role: 'USER', blocked: false, blockedReason: '' };
+      return {
+        isAdmin: false,
+        isSuperAdmin: false,
+        role: 'USER',
+        customClaimRole: null,
+        blocked: false,
+        blockedReason: '',
+      };
     }
     const data = (await res.json()) as {
       isAdmin?: boolean;
+      isSuperAdmin?: boolean;
       role?: string;
+      customClaimRole?: string | null;
       blocked?: boolean;
       blockedReason?: string;
     };
+    const isSuper = Boolean(
+      (data.isSuperAdmin || data.isAdmin) && data.role === 'SUPER_ADMIN'
+    );
     return {
-      isAdmin: Boolean(data.isAdmin && data.role === 'ADMIN'),
-      role: data.role === 'ADMIN' ? 'ADMIN' : 'USER',
+      isAdmin: isSuper,
+      isSuperAdmin: isSuper,
+      role: isSuper ? 'SUPER_ADMIN' : 'USER',
+      customClaimRole: data.customClaimRole || null,
       blocked: Boolean(data.blocked),
       blockedReason: String(data.blockedReason || ''),
     };
   } catch {
-    return { isAdmin: false, role: 'USER', blocked: false, blockedReason: '' };
+    return {
+      isAdmin: false,
+      isSuperAdmin: false,
+      role: 'USER',
+      customClaimRole: null,
+      blocked: false,
+      blockedReason: '',
+    };
   }
 }
 

@@ -25,6 +25,7 @@ import {
 
 interface DashboardViewProps {
   account: UserAccount | null;
+  isSuperAdmin?: boolean;
   companyProfile: CompanyProfile | null;
   proposals: Proposal[];
   health: AppHealth | null;
@@ -40,6 +41,7 @@ interface DashboardViewProps {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   account,
+  isSuperAdmin = false,
   companyProfile,
   proposals,
   health,
@@ -58,7 +60,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const remainingGenerations = account
     ? Math.max(0, account.generationLimit - account.generationsUsed)
     : 0;
-  const planBlockReason = account ? getPlanBlockReason(account) : null;
+  const planBlockReason = account ? getPlanBlockReason(account, isSuperAdmin) : null;
 
   const totalVolumeBRL = proposals.reduce((acc, p) => acc + (p.input.priceBRL || 0), 0);
   const sentOrApprovedCount = proposals.filter(

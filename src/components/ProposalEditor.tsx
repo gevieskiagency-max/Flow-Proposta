@@ -36,6 +36,7 @@ import { ProposalDocument } from './ProposalDocument';
 interface ProposalEditorProps {
   user: User;
   account: UserAccount | null;
+  isSuperAdmin?: boolean;
   companyProfile: CompanyProfile | null;
   health: AppHealth | null;
   proposal: Proposal;
@@ -65,6 +66,7 @@ const SECTION_FIELDS: Array<{
 export const ProposalEditor: React.FC<ProposalEditorProps> = ({
   user,
   account,
+  isSuperAdmin = false,
   companyProfile,
   health,
   proposal,
@@ -112,7 +114,7 @@ export const ProposalEditor: React.FC<ProposalEditorProps> = ({
   const remainingGenerations = account
     ? Math.max(0, account.generationLimit - account.generationsUsed)
     : 0;
-  const planBlockReason = getPlanBlockReason(account);
+  const planBlockReason = getPlanBlockReason(account, isSuperAdmin);
 
   const handleSave = async () => {
     if (!input.providerCompany.trim() || !input.clientName.trim() || !input.serviceName.trim()) {

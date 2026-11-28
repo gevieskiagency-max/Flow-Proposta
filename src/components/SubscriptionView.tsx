@@ -23,12 +23,14 @@ import {
 
 interface SubscriptionViewProps {
   account: UserAccount | null;
+  isSuperAdmin?: boolean;
   health: AppHealth | null;
   onRefreshHealth: () => Promise<void>;
 }
 
 export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   account,
+  isSuperAdmin = false,
   health,
   onRefreshHealth,
 }) => {
@@ -107,6 +109,11 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 {account?.courtesyExpiresAtMs
                   ? `até ${formatDateBR(new Date(account.courtesyExpiresAtMs))}`
                   : '(sem expiração definida)'}
+              </p>
+            )}
+            {isSuperAdmin && (
+              <p className="text-xs font-medium text-blue-700 mt-1">
+                Privilégio SUPER_ADMIN — uso interno da ferramenta liberado sem assinatura Cakto
               </p>
             )}
           </div>

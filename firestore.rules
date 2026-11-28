@@ -31,10 +31,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Admin role is strictly database-backed (/admins/{uid}) and never auto-assigned by email or client claim
+    // Super Admin is strictly recognized by server-assigned Firebase Custom Claim role == 'SUPER_ADMIN'
+    // (never auto-assigned by email or client input; only assignable via Firebase Admin SDK)
     function isAdmin() {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isVerifiedUser() && request.auth.token.role == 'SUPER_ADMIN';
     }
 
     // 3. Entity Validation Blueprints
@@ -58,7 +58,7 @@ service cloud.firestore {
         data.uid == userId &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-        data.role in ['user', 'admin'] &&
+        data.role in ['user', 'admin', 'super_admin'] &&
         (!('accountStatus' in data) || data.accountStatus in ['ativo', 'bloqueado']) &&
         (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 300)) &&
         (!('blockedAtMs' in data) || (data.blockedAtMs is int && data.blockedAtMs >= 0)) &&
@@ -78,7 +78,7 @@ service cloud.firestore {
         (!('caktoStatus' in data) || (data.caktoStatus is string && data.caktoStatus.size() <= 40)) &&
         (!('activatedAtMs' in data) || (data.activatedAtMs is int && data.activatedAtMs >= 0)) &&
         (!('accountActivated' in data) || data.accountActivated is bool) &&
-        (!('inviteStatus' in data) || data.inviteStatus in ['pending', 'sent', 'failed', 'unconfigured']) &&
+        (!('inviteStatus' in data) || data.inviteStatus in ['none', 'pending', 'sent', 'failed', 'unconfigured', 'activated']) &&
         (!('inviteSentAtMs' in data) || (data.inviteSentAtMs is int && data.inviteSentAtMs >= 0)) &&
         (!('lastAccessAtMs' in data) || (data.lastAccessAtMs is int && data.lastAccessAtMs >= 0)) &&
         (!('billingProvider' in data) || (data.billingProvider is string && data.billingProvider.size() <= 40)) &&
@@ -91,6 +91,7 @@ service cloud.firestore {
 
     function isPlanActiveForGeneration(data) {
       return (!('accountStatus' in data) || data.accountStatus != 'bloqueado') && (
+        isAdmin() ||
         (data.planStatus == 'ativo' && (data.planExpiresAtMs == 0 || data.planExpiresAtMs > request.time.toMillis())) ||
         (data.planStatus == 'cancelado' && data.planExpiresAtMs > request.time.toMillis()) ||
         (('courtesyActive' in data) && data.courtesyActive == true && ('courtesyExpiresAtMs' in data) && (data.courtesyExpiresAtMs == 0 || data.courtesyExpiresAtMs > request.time.toMillis()))
@@ -283,7 +284,7 @@ service cloud.firestore {
 
     // 4. Collection Rules
 
-    // User accounts: isolated PII; role NEVER writable from client/REST; owner cannot unblock or grant courtesy
+    // User accounts: isolated PII; role & billing fields NEVER writable by common user; owner cannot unblock or grant courtesy
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -314,7 +315,7 @@ service cloud.firestore {
           (
             isOwner(userId) &&
             (!('accountStatus' in existing()) || existing().accountStatus != 'bloqueado') &&
-            !('planTier' in existing()) &&
+            (!('planTier' in existing()) || !('planStatus' in existing()) || !('planExpiresAtMs' in existing())) &&
             incoming().planTier == 'mensal' &&
             incoming().planStatus == 'pendente_pagamento' &&
             incoming().planExpiresAtMs == 0 &&
@@ -370,7 +371,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isOwner(userId);
     }
 
-    // Proposals: strictly isolated per owner (no cross-user or admin access to commercial content)
+    // Proposals: strictly isolated per owner (even SUPER_ADMIN cannot read other users' proposals)
     match /proposals/{proposalId} {
       allow get: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
@@ -394,7 +395,7 @@ service cloud.firestore {
       allow delete: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
 
-    // Proposal metadata (no commercial text/prices/client info): owner & admin counting only
+    // Proposal metadata (no commercial text/prices/client info): owner & SUPER_ADMIN counting only
     match /proposalMeta/{proposalId} {
       allow get: if isValidId(proposalId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
@@ -416,7 +417,7 @@ service cloud.firestore {
       allow delete: if isValidId(proposalId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
 
-    // Platform settings: global read for signed-in users (except adminBootstrap lock); only admins write global
+    // Platform settings: global read for signed-in users (except adminBootstrap lock); only SUPER_ADMIN writes global
     match /platformSettings/{settingId} {
       allow get: if isValidId(settingId) && (
         (settingId == 'global' && isSignedIn()) ||
@@ -431,28 +432,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Admins registry: readable by owner/admin; NEVER writable from client SDK (backend Admin SDK bootstrap only)
+    // Admins registry: readable by owner/SUPER_ADMIN; NEVER writable from client SDK (backend Admin SDK bootstrap only)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 
-    // Cakto webhook events: readable only by admins; written only by server webhook Admin SDK
+    // Cakto webhook events: readable only by SUPER_ADMIN; written only by server webhook Admin SDK
     match /caktoEvents/{eventId} {
       allow get: if isValidId(eventId) && isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 
-    // Billing transactions: readable by owner or admin; written only by server webhook Admin SDK
+    // Billing transactions: readable by owner or SUPER_ADMIN; written only by server webhook Admin SDK
     match /billingTransactions/{txId} {
       allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create, update, delete: if false;
     }
 
-    // Credit ledger: readable/creatable by admin (immutable: no update/delete)
+    // Credit ledger: readable/creatable by SUPER_ADMIN (immutable: no update/delete)
     match /creditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
@@ -463,7 +464,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Email logs: readable/creatable by admin (immutable: no update/delete)
+    // Email logs: readable/creatable by SUPER_ADMIN (immutable: no update/delete)
     match /emailLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
@@ -474,7 +475,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Admin audit logs: readable/creatable by admin (immutable: no update/delete)
+    // Admin audit logs: readable/creatable by SUPER_ADMIN (immutable: no update/delete)
     match /adminAuditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();

@@ -28,6 +28,7 @@ import { createProposal, generateSafeId } from '../services/firestoreService';
 interface ProposalWizardProps {
   user: User;
   account: UserAccount | null;
+  isSuperAdmin?: boolean;
   companyProfile: CompanyProfile | null;
   health: AppHealth | null;
   onCancel: () => void;
@@ -37,6 +38,7 @@ interface ProposalWizardProps {
 export const ProposalWizard: React.FC<ProposalWizardProps> = ({
   user,
   account,
+  isSuperAdmin = false,
   companyProfile,
   health,
   onCancel,
@@ -107,7 +109,7 @@ export const ProposalWizard: React.FC<ProposalWizardProps> = ({
   const remainingGenerations = account
     ? Math.max(0, account.generationLimit - account.generationsUsed)
     : 0;
-  const planBlockReason = getPlanBlockReason(account);
+  const planBlockReason = getPlanBlockReason(account, isSuperAdmin);
 
   const cleanDeliverables = deliverables.map((d) => d.trim()).filter(Boolean);
 

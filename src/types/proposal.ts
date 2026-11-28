@@ -73,7 +73,7 @@ export interface UserAccount {
   uid: string;
   email: string;
   displayName: string;
-  role: 'user' | 'admin';
+  role: 'user' | 'admin' | 'super_admin';
   accountStatus?: AccountStatus;
   blockedReason?: string;
   blockedAtMs?: number;
@@ -151,7 +151,7 @@ export interface AdminUserSummary {
   uid: string;
   email: string;
   displayName: string;
-  role: 'user' | 'admin';
+  role: 'user' | 'admin' | 'super_admin';
   accountStatus: AccountStatus;
   blockedReason: string;
   blockedAtMs: number;
@@ -274,12 +274,14 @@ export interface AdminOverviewMetrics {
   activeSubscribers: number;
   courtesyUsers: number;
   pendingSubscriptions: number;
+  pendingActivationsCount: number;
   canceledSubscriptions: number;
   delinquentSubscriptions: number;
   newSubscriptions30d: number;
   estimatedMRR: number | null;
   mrrStatus: 'cakto_connected' | 'integration_pending';
   totalGenerationsUsed: number;
+  integrationFailuresCount: number;
 }
 
 export interface AdminIntegrationStatus {
@@ -404,12 +406,22 @@ export function hasActiveCourtesy(account: UserAccount | null): boolean {
   return account.courtesyExpiresAtMs > Date.now();
 }
 
-export function getPlanBlockReason(account: UserAccount | null): string | null {
+export function getPlanBlockReason(
+  account: UserAccount | null,
+  isSuperAdmin = false
+): string | null {
   if (!account) return 'Carregando informações da assinatura...';
   if (account.accountStatus === 'bloqueado') {
     return `Acesso bloqueado pela administração${
       account.blockedReason ? `: ${account.blockedReason}` : '.'
     }`;
+  }
+
+  if (isSuperAdmin) {
+    if (account.generationsUsed >= account.generationLimit) {
+      return `Limite técnico de gerações atingido (${account.generationsUsed}/${account.generationLimit}). Ajuste o limite do perfil em Usuários no painel administrativo.`;
+    }
+    return null;
   }
 
   const courtesyOk = hasActiveCourtesy(account);

@@ -720,6 +720,7 @@ interface AuthenticatedRequest extends Request {
     uid: string;
     email: string;
     emailVerified: boolean;
+    tokenRole: string;
     idToken: string;
   };
 }
@@ -756,7 +757,7 @@ async function requireFirebaseAuth(
   }
 
   try {
-    const decoded = await getAuth().verifyIdToken(idToken);
+    const decoded = await getAuth().verifyIdToken(idToken, hasServiceAccountCreds);
     if (!decoded.email_verified) {
       res.status(403).json({
         error: 'Confirme seu e-mail antes de utilizar os recursos da plataforma.',
@@ -769,6 +770,7 @@ async function requireFirebaseAuth(
       uid: decoded.uid,
       email: String(decoded.email || '').toLowerCase(),
       emailVerified: Boolean(decoded.email_verified),
+      tokenRole: typeof decoded.role === 'string' ? decoded.role : '',
       idToken,
     };
     next();
@@ -781,14 +783,23 @@ async function requireFirebaseAuth(
   }
 }
 
-async function verifyIsServerAdmin(uid: string, idToken?: string): Promise<boolean> {
+async function verifyIsServerAdmin(authUser: {
+  uid: string;
+  tokenRole: string;
+  idToken: string;
+}): Promise<boolean> {
+  // Strict RBAC: ONLY verified tokens carrying Firebase Custom Claim role === 'SUPER_ADMIN'
+  if (authUser.tokenRole !== 'SUPER_ADMIN') {
+    return false;
+  }
+
   const [adminDoc, userDoc] = await Promise.all([
-    fsGetDoc('admins', uid, idToken),
-    fsGetDoc('users', uid, idToken),
+    fsGetDoc('admins', authUser.uid, authUser.idToken).catch(() => null),
+    fsGetDoc('users', authUser.uid, authUser.idToken).catch(() => null),
   ]);
-  if (!adminDoc) return false;
+
   if (userDoc && userDoc.accountStatus === 'bloqueado') return false;
-  if (userDoc && userDoc.role && userDoc.role !== 'admin') return false;
+  if (adminDoc && adminDoc.revoked === true) return false;
   return true;
 }
 
@@ -809,11 +820,12 @@ async function requireAdminAuth(
     }
 
     try {
-      const ok = await verifyIsServerAdmin(authUser.uid, authUser.idToken);
+      const ok = await verifyIsServerAdmin(authUser);
       if (!ok) {
         res.status(403).json({
-          error: 'Acesso negado. Operação restrita a administradores autorizados.',
-          code: 'ADMIN_REQUIRED',
+          error:
+            'Acesso negado. Operação restrita a contas com privilégio SUPER_ADMIN validado no servidor.',
+          code: 'SUPER_ADMIN_REQUIRED',
         });
         return;
       }
@@ -954,7 +966,12 @@ function mapPlainUserToSummary(
     uid: String(u.uid || u._docId || ''),
     email: String(u.email || ''),
     displayName: String(u.displayName || 'Usuário'),
-    role: u.role === 'admin' ? 'admin' : 'user',
+    role:
+      u.role === 'super_admin'
+        ? 'super_admin'
+        : u.role === 'admin'
+        ? 'admin'
+        : 'user',
     accountStatus: u.accountStatus === 'bloqueado' ? 'bloqueado' : 'ativo',
     blockedReason: String(u.blockedReason || ''),
     blockedAtMs: Number(u.blockedAtMs || 0),
@@ -1017,15 +1034,80 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
+  const adminLoginEmailWindow = new Map<string, RateEntry>();
+  const adminLoginIpWindow = new Map<string, RateEntry>();
+
+  app.post('/api/admin/auth/login-guard', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    const b = (req.body || {}) as { action?: unknown; email?: unknown };
+    const action = b.action === 'failed' ? 'failed' : 'check';
+    const rawEmail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const emailHash = rawEmail
+      ? crypto.createHash('sha256').update(rawEmail).digest('hex').slice(0, 24)
+      : 'anon';
+
+    const ipKey = `adm_ip:${clientIp}`;
+    const emailKey = `adm_em:${emailHash}`;
+    const WINDOW_MS = 15 * 60_000;
+    const MAX_IP_FAILS = 12;
+    const MAX_EMAIL_FAILS = 5;
+
+    const now = Date.now();
+    const prune = (store: Map<string, RateEntry>, key: string): number[] => {
+      const entry = store.get(key) || { timestamps: [] };
+      const kept = entry.timestamps.filter((t) => now - t < WINDOW_MS);
+      store.set(key, { timestamps: kept });
+      return kept;
+    };
+
+    if (action === 'failed') {
+      const ipTs = prune(adminLoginIpWindow, ipKey);
+      ipTs.push(now);
+      adminLoginIpWindow.set(ipKey, { timestamps: ipTs });
+
+      if (rawEmail) {
+        const emTs = prune(adminLoginEmailWindow, emailKey);
+        emTs.push(now);
+        adminLoginEmailWindow.set(emailKey, { timestamps: emTs });
+      }
+    }
+
+    const currIp = prune(adminLoginIpWindow, ipKey);
+    const currEm = rawEmail ? prune(adminLoginEmailWindow, emailKey) : [];
+
+    if (currIp.length >= MAX_IP_FAILS || currEm.length >= MAX_EMAIL_FAILS) {
+      const oldest = Math.min(
+        currIp.length >= MAX_IP_FAILS ? currIp[0] ?? now : now,
+        currEm.length >= MAX_EMAIL_FAILS ? currEm[0] ?? now : now
+      );
+      const retryAfterSec = Math.max(15, Math.ceil((WINDOW_MS - (now - oldest)) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        allowed: false,
+        retryAfterSec,
+        error: `Muitas tentativas de login administrativo. Aguarde ${Math.ceil(
+          retryAfterSec / 60
+        )} minuto(s) antes de tentar novamente.`,
+        code: 'ADMIN_LOGIN_RATE_LIMITED',
+      });
+      return;
+    }
+
+    res.json({
+      allowed: true,
+      remainingAttempts: Math.max(0, MAX_EMAIL_FAILS - currEm.length),
+    });
+  });
+
   app.get(
     '/api/auth/session',
     requireFirebaseAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const authUser = req.authUser!;
       try {
-        const [isAdmin, userDoc] = await Promise.all([
-          verifyIsServerAdmin(authUser.uid, authUser.idToken),
-          fsGetDoc('users', authUser.uid, authUser.idToken),
+        const [isSuperAdmin, userDoc] = await Promise.all([
+          verifyIsServerAdmin(authUser),
+          fsGetDoc('users', authUser.uid, authUser.idToken).catch(() => null),
         ]);
         const blocked = userDoc?.accountStatus === 'bloqueado';
         const blockedReason = String(userDoc?.blockedReason || '');
@@ -1033,8 +1115,10 @@ export async function createApiApp(): Promise<express.Express> {
           authenticated: true,
           uid: authUser.uid,
           email: authUser.email,
-          role: isAdmin ? 'ADMIN' : 'USER',
-          isAdmin,
+          role: isSuperAdmin ? 'SUPER_ADMIN' : 'USER',
+          isAdmin: isSuperAdmin,
+          isSuperAdmin,
+          customClaimRole: authUser.tokenRole || null,
           blocked,
           blockedReason,
         });
@@ -1045,6 +1129,8 @@ export async function createApiApp(): Promise<express.Express> {
           email: authUser.email,
           role: 'USER',
           isAdmin: false,
+          isSuperAdmin: false,
+          customClaimRole: authUser.tokenRole || null,
           blocked: false,
           blockedReason: '',
         });
@@ -1110,6 +1196,8 @@ export async function createApiApp(): Promise<express.Express> {
         let newSubscriptions30d = 0;
         let totalGenerationsUsed = 0;
 
+        let pendingActivationsCount = 0;
+
         for (const u of users) {
           const status = String(u.planStatus);
           const expiresAt = Number(u.planExpiresAtMs || 0);
@@ -1121,6 +1209,7 @@ export async function createApiApp(): Promise<express.Express> {
           if (isPaidActive) activeSubscribers += 1;
           if (hasCourtesy) courtesyUsers += 1;
           if (status === 'pendente_pagamento') pendingSubscriptions += 1;
+          if (!u.accountActivated) pendingActivationsCount += 1;
           if (['cancelado', 'reembolsado', 'chargeback'].includes(status)) {
             canceledSubscriptions += 1;
           }
@@ -1132,6 +1221,14 @@ export async function createApiApp(): Promise<express.Express> {
           }
           totalGenerationsUsed += Number(u.generationsUsed || 0);
         }
+
+        const caktoFailuresCount = caktoEventsRaw.filter(
+          (e) => !Boolean(e.signatureValid) || !Boolean(e.processed)
+        ).length;
+        const emailFailuresCount = emailLogsRaw.filter(
+          (em) => String(em.status || '') === 'failed'
+        ).length;
+        const integrationFailuresCount = caktoFailuresCount + emailFailuresCount;
 
         const checkoutUrlConfigured = Boolean(getSafeCheckoutCaktoUrl());
         const caktoWebhookConfigured = isCaktoWebhookConfigured();
@@ -1153,12 +1250,14 @@ export async function createApiApp(): Promise<express.Express> {
             activeSubscribers,
             courtesyUsers,
             pendingSubscriptions,
+            pendingActivationsCount,
             canceledSubscriptions,
             delinquentSubscriptions,
             newSubscriptions30d,
             estimatedMRR,
             mrrStatus: estimatedMRR !== null ? 'cakto_connected' : 'integration_pending',
             totalGenerationsUsed,
+            integrationFailuresCount,
           },
           integrations: {
             caktoConnected,
@@ -2713,6 +2812,7 @@ export async function createApiApp(): Promise<express.Express> {
           return;
         }
 
+        const isSuperAdmin = req.authUser!.tokenRole === 'SUPER_ADMIN';
         const nowMs = Date.now();
         const hasPaidActive =
           userRecord.planStatus === 'ativo' &&
@@ -2723,7 +2823,7 @@ export async function createApiApp(): Promise<express.Express> {
           userRecord.courtesyActive &&
           (userRecord.courtesyExpiresAtMs === 0 || userRecord.courtesyExpiresAtMs > nowMs);
 
-        if (!hasPaidActive && !hasCanceledPaidPeriod && !hasCourtesy) {
+        if (!isSuperAdmin && !hasPaidActive && !hasCanceledPaidPeriod && !hasCourtesy) {
           logOp(403, `PLAN_${userRecord.planStatus.toUpperCase()}`);
           res.status(403).json({
             error:

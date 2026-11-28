@@ -47,13 +47,15 @@ import { ProposalEditor } from './components/ProposalEditor';
 import { HistoryView } from './components/HistoryView';
 import { CompanyProfileView } from './components/CompanyProfileView';
 import { SubscriptionView } from './components/SubscriptionView';
-import { AdminView } from './components/AdminView';
+import { ADMIN_TAB_PATHS, AdminView, type AdminTab } from './components/AdminView';
+import { AdminLoginView } from './components/AdminLoginView';
 import { ActivateAccessView } from './components/ActivateAccessView';
 import { PaymentConfirmationView } from './components/PaymentConfirmationView';
 
 type AppRoute =
   | 'landing'
   | 'auth'
+  | 'admin_login'
   | 'activate'
   | 'payment_confirmation'
   | 'dashboard'
@@ -64,12 +66,35 @@ type AppRoute =
   | 'subscription'
   | 'admin';
 
-function isAdminPath(): boolean {
+function parseAdminPathname(): { isAdminLogin: boolean; isAdminArea: boolean; tab: AdminTab } {
   try {
-    const p = window.location.pathname;
-    return p === '/admin' || p.startsWith('/admin/');
+    const raw = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (raw === '/admin/login') {
+      return { isAdminLogin: true, isAdminArea: false, tab: 'overview' };
+    }
+    if (raw === '/admin') {
+      return { isAdminLogin: false, isAdminArea: true, tab: 'overview' };
+    }
+    if (raw.startsWith('/admin/')) {
+      const sub = raw.slice('/admin/'.length);
+      if (sub === 'users') return { isAdminLogin: false, isAdminArea: true, tab: 'users' };
+      if (sub === 'subscriptions') {
+        return { isAdminLogin: false, isAdminArea: true, tab: 'subscriptions' };
+      }
+      if (sub === 'payments') return { isAdminLogin: false, isAdminArea: true, tab: 'payments' };
+      if (sub === 'credits') return { isAdminLogin: false, isAdminArea: true, tab: 'credits' };
+      if (sub === 'integrations') {
+        return { isAdminLogin: false, isAdminArea: true, tab: 'integrations' };
+      }
+      if (sub === 'logs' || sub === 'audit') {
+        return { isAdminLogin: false, isAdminArea: true, tab: 'audit' };
+      }
+      if (sub === 'settings') return { isAdminLogin: false, isAdminArea: true, tab: 'settings' };
+      return { isAdminLogin: false, isAdminArea: true, tab: 'overview' };
+    }
+    return { isAdminLogin: false, isAdminArea: false, tab: 'overview' };
   } catch {
-    return false;
+    return { isAdminLogin: false, isAdminArea: false, tab: 'overview' };
   }
 }
 
@@ -113,12 +138,15 @@ function readProposalIdFromUrl(): string | null {
 function syncUrlForRoute(
   nextRoute: AppRoute,
   proposalId: string | null,
-  push = false
+  push = false,
+  adminTab: AdminTab = 'overview'
 ): void {
   try {
     const url = new URL(window.location.href);
-    if (nextRoute === 'admin') {
-      url.pathname = '/admin';
+    if (nextRoute === 'admin_login') {
+      url.pathname = '/admin/login';
+    } else if (nextRoute === 'admin') {
+      url.pathname = ADMIN_TAB_PATHS[adminTab] || '/admin';
     } else if (nextRoute === 'activate') {
       url.pathname = '/ativar-acesso';
     } else if (nextRoute === 'payment_confirmation') {
@@ -149,8 +177,11 @@ function syncUrlForRoute(
 }
 
 function MainApp() {
+  const initialAdmin = parseAdminPathname();
+  const [adminTab, setAdminTab] = useState<AdminTab>(initialAdmin.tab);
   const [route, setRoute] = useState<AppRoute>(() => {
-    if (isAdminPath()) return 'admin';
+    if (initialAdmin.isAdminLogin) return 'admin_login';
+    if (initialAdmin.isAdminArea) return 'admin';
     if (isActivatePath()) return 'activate';
     if (isPaymentConfirmationPath()) return 'payment_confirmation';
     return 'landing';
@@ -158,7 +189,8 @@ function MainApp() {
   const [activationToken, setActivationToken] = useState<string>(() =>
     readActivationTokenFromUrl()
   );
-  const intendedAdminRef = useRef<boolean>(isAdminPath());
+  const intendedAdminRef = useRef<boolean>(initialAdmin.isAdminArea || initialAdmin.isAdminLogin);
+  const intendedAdminTabRef = useRef<AdminTab>(initialAdmin.tab);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(() =>
     readProposalIdFromUrl()
   );
@@ -199,9 +231,15 @@ function MainApp() {
 
   useEffect(() => {
     const onPopState = () => {
-      if (isAdminPath()) {
+      const adm = parseAdminPathname();
+      if (adm.isAdminLogin) {
         intendedAdminRef.current = true;
-        setRoute(auth.currentUser ? 'admin' : 'auth');
+        setRoute('admin_login');
+      } else if (adm.isAdminArea) {
+        intendedAdminRef.current = true;
+        intendedAdminTabRef.current = adm.tab;
+        setAdminTab(adm.tab);
+        setRoute(auth.currentUser ? 'admin' : 'admin_login');
       } else if (isActivatePath()) {
         setActivationToken(readActivationTokenFromUrl());
         setRoute('activate');
@@ -231,6 +269,8 @@ function MainApp() {
       setGlobalError(null);
       setDeepLinkError(null);
 
+      const admPath = parseAdminPathname();
+
       if (!firebaseUser) {
         setUser(null);
         setIsAdmin(false);
@@ -243,9 +283,18 @@ function MainApp() {
         setProposalsLoading(false);
         setAuthLoading(false);
         const urlPropId = readProposalIdFromUrl();
-        const wantsAdmin = isAdminPath();
-        if (wantsAdmin) {
+        if (admPath.isAdminArea) {
           intendedAdminRef.current = true;
+          intendedAdminTabRef.current = admPath.tab;
+          setAdminTab(admPath.tab);
+          syncUrlForRoute('admin_login', null, false);
+          setRoute('admin_login');
+          return;
+        }
+        if (admPath.isAdminLogin) {
+          intendedAdminRef.current = true;
+          setRoute('admin_login');
+          return;
         }
         setSelectedProposalId(urlPropId);
         if (isActivatePath()) {
@@ -257,8 +306,7 @@ function MainApp() {
           setRoute('payment_confirmation');
           return;
         }
-        // Protect private pages & /admin: redirect unauthenticated users to auth
-        setRoute((curr) => (curr === 'auth' || urlPropId || wantsAdmin ? 'auth' : 'landing'));
+        setRoute((curr) => (curr === 'auth' || urlPropId ? 'auth' : 'landing'));
         return;
       }
 
@@ -266,11 +314,14 @@ function MainApp() {
       setAuthLoading(false);
 
       const urlPropId = readProposalIdFromUrl();
-      const wantsAdmin = isAdminPath() || intendedAdminRef.current;
-      if (wantsAdmin) {
+      if (admPath.isAdminLogin) {
+        setRoute('admin_login');
+      } else if (admPath.isAdminArea || intendedAdminRef.current) {
+        const targetTab = admPath.isAdminArea ? admPath.tab : intendedAdminTabRef.current;
         intendedAdminRef.current = false;
+        setAdminTab(targetTab);
         setRoute('admin');
-        syncUrlForRoute('admin', null, false);
+        syncUrlForRoute('admin', null, false, targetTab);
       } else if (urlPropId) {
         setSelectedProposalId(urlPropId);
         setRoute('editor');
@@ -294,14 +345,15 @@ function MainApp() {
       setSessionChecking(true);
       setProposalsLoading(true);
       try {
+        const forceRefreshForAdmin = admPath.isAdminArea || admPath.isAdminLogin;
         const [acc, serverSession, comp, settings] = await Promise.all([
           ensureUserAccount(firebaseUser),
-          verifyServerSessionRole(firebaseUser),
+          verifyServerSessionRole(firebaseUser, forceRefreshForAdmin),
           getCompanyProfile(firebaseUser.uid),
           getPlatformSettings(),
         ]);
         setAccount(acc);
-        setIsAdmin(serverSession.isAdmin);
+        setIsAdmin(serverSession.isSuperAdmin);
         setSessionBlocked(serverSession.blocked || acc.accountStatus === 'bloqueado');
         setSessionBlockedReason(
           serverSession.blockedReason || acc.blockedReason || ''
@@ -309,6 +361,13 @@ function MainApp() {
         setCompanyProfile(comp);
         setPlatformSettings(settings);
         setSessionChecking(false);
+
+        if (admPath.isAdminLogin && serverSession.isSuperAdmin && !serverSession.blocked) {
+          const targetTab = intendedAdminTabRef.current || 'overview';
+          setAdminTab(targetTab);
+          syncUrlForRoute('admin', null, false, targetTab);
+          setRoute('admin');
+        }
 
         // Verify direct URL ?proposta=id ownership against Firestore
         if (urlPropId) {
@@ -366,10 +425,17 @@ function MainApp() {
     };
   }, []);
 
-  const navigateTo = (nextRoute: AppRoute, propId: string | null = null) => {
+  const navigateTo = (
+    nextRoute: AppRoute,
+    propId: string | null = null,
+    nextAdminTab: AdminTab = adminTab
+  ) => {
     setDeepLinkError(null);
     setSelectedProposalId(propId);
-    syncUrlForRoute(nextRoute, propId, true);
+    if (nextRoute === 'admin') {
+      setAdminTab(nextAdminTab);
+    }
+    syncUrlForRoute(nextRoute, propId, true, nextAdminTab);
     setRoute(nextRoute);
     setMobileNavOpen(false);
   };
@@ -391,16 +457,16 @@ function MainApp() {
     }
   };
 
-  const handleLogout = async () => {
-    intendedAdminRef.current = false;
+  const handleLogout = async (redirectTarget: 'landing' | 'admin_login' = 'landing') => {
+    intendedAdminRef.current = redirectTarget === 'admin_login';
     await signOut(auth);
     setSelectedProposalId(null);
     setDeepLinkError(null);
     setIsAdmin(false);
     setSessionBlocked(false);
     setSessionBlockedReason('');
-    syncUrlForRoute('landing', null, false);
-    setRoute('landing');
+    syncUrlForRoute(redirectTarget, null, false);
+    setRoute(redirectTarget);
     setMobileNavOpen(false);
   };
 
@@ -446,6 +512,22 @@ function MainApp() {
     );
   }
 
+  if (route === 'admin_login') {
+    return (
+      <AdminLoginView
+        currentUser={user}
+        isSuperAdmin={isAdmin}
+        onSuccess={() => {
+          setIsAdmin(true);
+          const targetTab = intendedAdminTabRef.current || 'overview';
+          navigateTo('admin', null, targetTab);
+        }}
+        onBackHome={() => navigateTo('landing')}
+        onBackToClientApp={() => navigateTo('dashboard')}
+      />
+    );
+  }
+
   if (route === 'auth' || !user) {
     return <AuthView onBackHome={() => navigateTo('landing')} />;
   }
@@ -487,7 +569,7 @@ function MainApp() {
             </button>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => handleLogout('landing')}
               className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900"
             >
               Sair
@@ -504,7 +586,7 @@ function MainApp() {
         <div className="min-h-screen bg-[#080808] text-[#F5F5F5] flex items-center justify-center p-6">
           <div className="flex items-center gap-3 text-sm text-[#A9ABB3]">
             <Loader2 className="w-5 h-5 animate-spin text-[#FF6200]" />
-            <span>Verificando autorização administrativa no servidor...</span>
+            <span>Verificando custom claim SUPER_ADMIN no servidor...</span>
           </div>
         </div>
       );
@@ -513,9 +595,12 @@ function MainApp() {
       <AdminView
         user={user}
         isAdmin={isAdmin}
+        activeTab={adminTab}
+        onNavigateTab={(tab) => navigateTo('admin', null, tab)}
         health={health}
         onRefreshHealth={refreshHealth}
         onBackToApp={() => navigateTo('dashboard')}
+        onLogout={() => handleLogout('admin_login')}
       />
     );
   }
@@ -719,6 +804,7 @@ function MainApp() {
           {route === 'dashboard' && (
             <DashboardView
               account={account}
+              isSuperAdmin={isAdmin}
               companyProfile={companyProfile}
               proposals={proposals}
               health={health}
@@ -737,6 +823,7 @@ function MainApp() {
             <ProposalWizard
               user={user}
               account={account}
+              isSuperAdmin={isAdmin}
               companyProfile={companyProfile}
               health={health}
               onCancel={() => navigateTo('dashboard')}
@@ -749,6 +836,7 @@ function MainApp() {
               <ProposalEditor
                 user={user}
                 account={account}
+                isSuperAdmin={isAdmin}
                 companyProfile={companyProfile}
                 health={health}
                 proposal={activeProposal}
@@ -802,6 +890,7 @@ function MainApp() {
           {route === 'subscription' && (
             <SubscriptionView
               account={account}
+              isSuperAdmin={isAdmin}
               health={health}
               onRefreshHealth={refreshHealth}
             />

@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Loader2,
   Lock,
+  LogOut,
   Mail,
   Plug,
   RefreshCw,
@@ -53,7 +54,7 @@ import {
   fetchAdminUserDetail,
 } from '../services/firestoreService';
 
-type AdminTab =
+export type AdminTab =
   | 'overview'
   | 'users'
   | 'subscriptions'
@@ -63,12 +64,26 @@ type AdminTab =
   | 'audit'
   | 'settings';
 
+export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
+  overview: '/admin',
+  users: '/admin/users',
+  subscriptions: '/admin/subscriptions',
+  payments: '/admin/payments',
+  credits: '/admin/credits',
+  integrations: '/admin/integrations',
+  audit: '/admin/logs',
+  settings: '/admin/settings',
+};
+
 interface AdminViewProps {
   user: User | null;
   isAdmin: boolean;
+  activeTab: AdminTab;
+  onNavigateTab: (tab: AdminTab) => void;
   health: AppHealth | null;
   onRefreshHealth: () => Promise<void>;
   onBackToApp: () => void;
+  onLogout: () => Promise<void> | void;
 }
 
 const ADMIN_MENU: Array<{
@@ -82,18 +97,20 @@ const ADMIN_MENU: Array<{
   { id: 'payments', label: 'Pagamentos', icon: CreditCard },
   { id: 'credits', label: 'Créditos de IA', icon: Sparkles },
   { id: 'integrations', label: 'Integrações', icon: Plug },
-  { id: 'audit', label: 'Auditoria', icon: Activity },
+  { id: 'audit', label: 'Logs & Auditoria', icon: Activity },
   { id: 'settings', label: 'Configurações', icon: Settings },
 ];
 
 export const AdminView: React.FC<AdminViewProps> = ({
   user,
   isAdmin,
+  activeTab,
+  onNavigateTab,
   health,
   onRefreshHealth,
   onBackToApp,
+  onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -531,17 +548,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
     <div className="min-h-screen bg-[#080808] text-[#F5F5F5] flex flex-col lg:flex-row">
       {/* Sidebar Administrativa Exclusiva */}
       <aside className="lg:w-64 lg:fixed lg:inset-y-0 bg-[#171719] border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col z-30">
-        <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between gap-3">
-          <div>
-            <p className="font-display text-base font-bold tracking-tight text-[#F5F5F5]">
-              Flow Propostas
-            </p>
-            <p className="text-[11px] font-medium text-[#FF8A30]">
-              Administração · Flow Genius
-            </p>
+        <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 36 36"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect width="36" height="36" rx="8" fill="#080808" stroke="#FF6200" strokeOpacity="0.5" />
+              <path d="M10 11H26V15H14.5V17.5H23V21.5H14.5V26H10V11Z" fill="#FF6200" />
+            </svg>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold tracking-tight text-[#F5F5F5] truncate">
+                Flow Propostas
+              </p>
+              <p className="text-[11px] font-medium text-[#FF8A30] truncate">
+                Flow Genius Admin
+              </p>
+            </div>
           </div>
-          <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FF6200] text-[#080808] rounded">
-            ADMIN
+          <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#FF6200] text-[#080808] rounded shrink-0">
+            SUPER
           </span>
         </div>
 
@@ -553,7 +584,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => onNavigateTab(item.id)}
                 className={`flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#FF6200] text-[#080808] font-semibold'
@@ -567,10 +598,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10 space-y-3">
+        <div className="p-4 border-t border-white/10 space-y-2.5">
           <div className="text-xs text-[#A9ABB3]">
             <p className="font-medium text-[#F5F5F5] truncate">{user.email}</p>
-            <p className="mt-0.5">Papel verificado no servidor</p>
+            <p className="mt-0.5 font-mono text-[11px] text-[#FF8A30]">Claim SUPER_ADMIN ativa</p>
           </div>
           <button
             type="button"
@@ -578,7 +609,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
             className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#F5F5F5] bg-[#080808] border border-white/15 hover:border-[#FF6200]/50 rounded-lg transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Ir para área da ferramenta
+            Testar ferramenta
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-red-300 bg-[#080808] border border-red-500/20 hover:border-red-500/50 rounded-lg transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sair da sessão admin
           </button>
         </div>
       </aside>
@@ -588,9 +627,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
         {/* Top Bar Admin */}
         <header className="sticky top-0 z-20 bg-[#080808]/90 backdrop-blur-md border-b border-white/10 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs text-[#A9ABB3]">
-              /admin <span className="mx-1.5 text-white/25">/</span>
-              <span className="text-[#FF8A30] font-medium">
+            <p className="text-xs font-mono text-[#A9ABB3]">
+              {ADMIN_TAB_PATHS[activeTab]} <span className="mx-1.5 text-white/25">·</span>
+              <span className="text-[#FF8A30] font-sans font-medium">
                 {ADMIN_MENU.find((m) => m.id === activeTab)?.label}
               </span>
             </p>
@@ -706,6 +745,55 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </div>
 
+              {/* Indicadores Secundários Reais: Consumo de IA, Ativações Pendentes & Falhas de Integração */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-[#171719] border border-white/10 rounded-xl p-5">
+                  <p className="text-xs text-[#A9ABB3]">Consumo total de gerações de IA</p>
+                  <p className="font-display text-2xl font-bold text-[#F5F5F5] mt-2 tabular-nums">
+                    {loading ? '—' : metrics?.totalGenerationsUsed ?? 0}
+                  </p>
+                  <p className="text-xs text-[#A9ABB3] mt-1">
+                    Propostas geradas nos ciclos ativos
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('users')}
+                  className="text-left bg-[#171719] border border-white/10 hover:border-[#FF6200]/40 rounded-xl p-5 transition-colors"
+                >
+                  <p className="text-xs text-[#A9ABB3]">Pendentes de ativação</p>
+                  <p
+                    className={`font-display text-2xl font-bold mt-2 tabular-nums ${
+                      (metrics?.pendingActivationsCount ?? 0) > 0 ? 'text-amber-300' : 'text-emerald-400'
+                    }`}
+                  >
+                    {loading ? '—' : metrics?.pendingActivationsCount ?? 0}
+                  </p>
+                  <p className="text-xs text-[#A9ABB3] mt-1">
+                    Compradores aguardando definir senha
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('integrations')}
+                  className="text-left bg-[#171719] border border-white/10 hover:border-[#FF6200]/40 rounded-xl p-5 transition-colors"
+                >
+                  <p className="text-xs text-[#A9ABB3]">Falhas de integração (Webhooks / E-mail)</p>
+                  <p
+                    className={`font-display text-2xl font-bold mt-2 tabular-nums ${
+                      (metrics?.integrationFailuresCount ?? 0) > 0 ? 'text-red-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {loading ? '—' : metrics?.integrationFailuresCount ?? 0}
+                  </p>
+                  <p className="text-xs text-[#A9ABB3] mt-1">
+                    Eventos rejeitados/não processados e erros SMTP/Resend
+                  </p>
+                </button>
+              </div>
+
               {/* Status das Integrações & Consumo de IA */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-[#171719] border border-white/10 rounded-xl overflow-hidden">
@@ -737,7 +825,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               key={u.uid}
                               className="hover:bg-white/[0.03] cursor-pointer"
                               onClick={() => {
-                                setActiveTab('users');
+                                onNavigateTab('users');
                                 loadUserDetail(u.uid);
                               }}
                             >
@@ -892,9 +980,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           <tr key={u.uid} className="hover:bg-white/[0.03]">
                             <td className="py-3 px-4">
                               <p className="font-medium text-[#F5F5F5]">{u.displayName}</p>
-                              {u.role === 'admin' && (
-                                <span className="text-[10px] font-semibold text-[#FF8A30]">
-                                  ADMIN
+                              {(u.role === 'super_admin' || u.role === 'admin') && (
+                                <span className="text-[10px] font-mono font-semibold text-[#FF8A30]">
+                                  {u.role === 'super_admin' ? 'SUPER_ADMIN' : 'ADMIN'}
                                 </span>
                               )}
                             </td>
@@ -1710,20 +1798,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </form>
 
-              {/* Documentação de Bootstrap Seguro do Primeiro Administrador */}
+              {/* Documentação de Bootstrap Seguro do Primeiro Super Administrador */}
               <div className="bg-[#171719] border border-white/10 rounded-xl p-6 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#FF8A30]">
                   <KeyRound className="w-4 h-4" />
-                  <span>Segurança &amp; Configuração Inicial do Primeiro Administrador</span>
+                  <span>Segurança &amp; Atribuição da Custom Claim SUPER_ADMIN</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#A9ABB3] leading-relaxed">
                   <div className="p-4 bg-[#080808] border border-white/10 rounded-lg space-y-2">
                     <p className="font-semibold text-[#F5F5F5]">Fluxo seguro executado via backend</p>
                     <ol className="list-decimal list-inside space-y-1">
-                      <li>Configure <code className="font-mono text-[#FF8A30]">FIREBASE_SERVICE_ACCOUNT_JSON</code> e <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_EMAIL</code> nas variáveis seguras do servidor.</li>
-                      <li>Crie a conta normalmente pela tela autenticada e confirme o e-mail.</li>
-                      <li>Execute uma única vez no backend: <code className="font-mono text-[#F5F5F5]">npm run bootstrap:admin</code>.</li>
-                      <li>Remova <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_EMAIL</code> e defina <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_DISABLED=&quot;true&quot;</code>.</li>
+                      <li>Configure <code className="font-mono text-[#FF8A30]">FIREBASE_SERVICE_ACCOUNT_JSON</code> e <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_UID</code> (e opcionalmente <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_EMAIL</code>) no servidor.</li>
+                      <li>Crie a conta normalmente no Firebase Auth e confirme o e-mail.</li>
+                      <li>Execute uma única vez no backend: <code className="font-mono text-[#F5F5F5]">npm run bootstrap:admin</code> para gravar a custom claim <code className="font-mono text-[#FF8A30]">role=SUPER_ADMIN</code>.</li>
+                      <li>Remova as variáveis de bootstrap, defina <code className="font-mono text-[#FF8A30]">ADMIN_BOOTSTRAP_DISABLED=&quot;true&quot;</code> e refaça login em <code className="font-mono text-[#F5F5F5]">/admin/login</code> para renovar o token JWT.</li>
                     </ol>
                   </div>
                   <div className="p-4 bg-[#080808] border border-white/10 rounded-lg space-y-2">
@@ -1741,7 +1829,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </span>
                     </p>
                     <p className="text-[#A9ABB3]/80">
-                      Nenhum cadastro público ou parâmetro de frontend pode conceder papel ADMIN.
+                      Nenhum cadastro público, e-mail no frontend ou parâmetro de cliente pode conceder papel SUPER_ADMIN.
                     </p>
                   </div>
                 </div>

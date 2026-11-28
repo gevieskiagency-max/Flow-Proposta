@@ -22,7 +22,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["user", "admin"]
+          "enum": ["user", "admin", "super_admin"]
         },
         "accountStatus": {
           "type": "string",
@@ -94,7 +94,7 @@
         },
         "inviteStatus": {
           "type": "string",
-          "enum": ["pending", "sent", "failed", "unconfigured"]
+          "enum": ["none", "pending", "sent", "failed", "unconfigured", "activated"]
         },
         "inviteSentAtMs": {
           "type": "integer"
@@ -334,6 +334,10 @@
         "email": {
           "type": "string",
           "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "SUPER_ADMIN"]
         },
         "grantedBy": {
           "type": "string",
